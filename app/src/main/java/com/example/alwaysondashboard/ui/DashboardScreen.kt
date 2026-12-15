@@ -61,6 +61,8 @@ internal fun DashboardScreen(viewModel: DashboardViewModel, bedsideViewModel: Be
     var settings by rememberSaveable { mutableStateOf(false) }
     var citySettings by rememberSaveable { mutableStateOf(false) }
     var bedtimeSettings by rememberSaveable { mutableStateOf(false) }
+    var layoutSettings by rememberSaveable { mutableStateOf(false) }
+    var layout by remember(context) { mutableStateOf(DashboardLayoutPreferences.load(context)) }
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) {
@@ -105,7 +107,8 @@ internal fun DashboardScreen(viewModel: DashboardViewModel, bedsideViewModel: Be
                 permissionLauncher.launch(arrayOf(Manifest.permission.READ_CALENDAR))
             },
             onLocationPermission = requestLocation,
-            onChooseCity = { citySettings = true }
+            onChooseCity = { citySettings = true },
+            layout = layout
         )
         if (settings) {
             DashboardSettings(
@@ -113,6 +116,7 @@ internal fun DashboardScreen(viewModel: DashboardViewModel, bedsideViewModel: Be
                 units = state.units,
                 onChooseCity = { settings = false; citySettings = true },
                 onBedtimeSettings = { settings = false; bedtimeSettings = true },
+                onCustomize = { settings = false; layoutSettings = true },
                 onUnits = viewModel::toggleUnits,
                 onRefresh = { viewModel.refreshWeather(forceFreshLocation = true); settings = false },
                 onDismiss = { settings = false },
@@ -120,6 +124,17 @@ internal fun DashboardScreen(viewModel: DashboardViewModel, bedsideViewModel: Be
                     viewModel.updateSecondaryZone(zone)
                     if (key.isNotBlank()) viewModel.updateApiKey(key)
                     settings = false
+                }
+            )
+        }
+        if (layoutSettings) {
+            DashboardLayoutDialog(
+                preferences = layout,
+                onDismiss = { layoutSettings = false },
+                onSave = {
+                    it.save(context)
+                    layout = it
+                    layoutSettings = false
                 }
             )
         }
@@ -160,7 +175,8 @@ private fun DashboardContent(
     onRefresh: () -> Unit = {},
     onCalendarPermission: () -> Unit = {},
     onLocationPermission: () -> Unit = {},
-    onChooseCity: () -> Unit = {}
+    onChooseCity: () -> Unit = {},
+    layout: DashboardLayoutPreferences = DashboardLayoutPreferences()
 ) {
     Surface(color = MaterialTheme.colorScheme.background) {
         BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
@@ -172,23 +188,49 @@ private fun DashboardContent(
                 verticalArrangement = Arrangement.spacedBy(gap)
             ) {
                 DashboardHeader(state.clock.dateText, dark, onTheme, onSettings)
+                val weatherPanel: @Composable (Modifier) -> Unit = { modifier ->
+                    WeatherFace(
+                        state.weather, state.units, state.hasLocationPermission || state.weatherCity != null,
+                        onRefresh, onLocationPermission, onChooseCity,
+                        compact, layout.showRunningConditions, modifier
+                    )
+                }
                 if (landscape) {
-                    Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
-                        Column(Modifier.weight(0.47f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(gap)) {
-                            ClockFace(state.clock, compact, Modifier.weight(0.61f))
-                            Agenda(state, onCalendarPermission, Modifier.weight(0.39f), compact)
-                        }
-                        WeatherFace(state.weather, state.units, state.hasLocationPermission || state.weatherCity != null,
-                            onRefresh, onLocationPermission, onChooseCity,
-                            compact, Modifier.weight(0.53f).fillMaxHeight())
+                    val leftShare = when (layout.focus) {
+                        DashboardFocus.CLOCK -> 0.57f
+                        DashboardFocus.WEATHER -> 0.43f
+                        DashboardFocus.AGENDA -> if (layout.showAgenda) 0.53f else 0.47f
+                        DashboardFocus.BALANCED -> 0.47f
                     }
+                    Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                        Column(Modifier.weight(leftShare).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(gap)) {
+                            val clockShare = when (layout.focus) {
+                                DashboardFocus.CLOCK -> 0.65f
+                                DashboardFocus.AGENDA -> 0.45f
+                                else -> 0.61f
+                            }
+                            ClockFace(state.clock, compact, Modifier.weight(clockShare), layout.showSecondaryClock)
+                            if (layout.showAgenda) {
+                                Agenda(state, onCalendarPermission, Modifier.weight(1f - clockShare), compact)
+                            }
+                        }
+                        if (layout.showWeather) {
+                            weatherPanel(Modifier.weight(1f - leftShare).fillMaxHeight())
+                        }
+                    }
+                } else if (!layout.showWeather && !layout.showAgenda) {
+                    ClockFace(state.clock, compact, Modifier.weight(1f), layout.showSecondaryClock)
                 } else {
-                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(gap)) {
-                        ClockFace(state.clock, false, Modifier.fillMaxWidth().height(230.dp))
-                        WeatherFace(state.weather, state.units, state.hasLocationPermission || state.weatherCity != null,
-                            onRefresh, onLocationPermission, onChooseCity,
-                            false, Modifier.fillMaxWidth().height(420.dp))
-                        Agenda(state, onCalendarPermission, Modifier.fillMaxWidth().height(240.dp), false)
+                    val clockHeight = if (layout.showWeather) 230.dp else maxOf(230.dp, this@BoxWithConstraints.maxHeight - 320.dp)
+                    Column(
+                        Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(gap)
+                    ) {
+                        ClockFace(state.clock, false, Modifier.fillMaxWidth().height(clockHeight), layout.showSecondaryClock)
+                        if (layout.showWeather) weatherPanel(Modifier.fillMaxWidth().height(420.dp))
+                        if (layout.showAgenda) {
+                            Agenda(state, onCalendarPermission, Modifier.fillMaxWidth().height(240.dp), false)
+                        }
                     }
                 }
             }
@@ -226,32 +268,60 @@ private fun Panel(modifier: Modifier = Modifier, content: @Composable ColumnScop
 }
 
 @Composable
-private fun ClockFace(clock: ClockState, compact: Boolean, modifier: Modifier) {
+private fun ClockFace(clock: ClockState, compact: Boolean, modifier: Modifier, showSecondaryClock: Boolean) {
     Panel(modifier) {
-        BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = if (compact) 10.dp else 18.dp)) {
-            val numberSize = (maxWidth.value * 0.29f).coerceIn(44f, 112f) / LocalDensity.current.fontScale.coerceAtLeast(1f)
-            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
+        BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = if (compact) 8.dp else 16.dp)) {
+            val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+            val secondarySize = (maxHeight.value * 0.12f).coerceIn(16f, 32f) / fontScale
+            Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Eyebrow("LOCAL TIME", MaterialTheme.colorScheme.primary)
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(clock.timeText.substringBeforeLast(" ", clock.timeText),
-                        fontSize = numberSize.sp, lineHeight = (numberSize * 1.05f).sp,
-                        fontWeight = FontWeight.Light, letterSpacing = (-3).sp, maxLines = 1,
-                        modifier = Modifier.weight(1f, fill = false))
-                    Text(clock.timeText.substringAfterLast(" ", ""),
-                        Modifier.padding(start = 8.dp, bottom = 9.dp),
-                        fontSize = 13.sp, fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.primary)
-                }
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.Public, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(Modifier.width(6.dp))
-                        Text(clock.secondaryZoneLabel.ifBlank { "Secondary" }.replace('_', ' '), fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    val numberSize = minOf(maxWidth.value * 0.34f, maxHeight.value * 0.90f, 240f)
+                        .coerceAtLeast(1f)
+                    val period = clock.timeText.substringAfterLast(" ", "")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+                        Text(
+                            clock.timeText.substringBeforeLast(" ", clock.timeText),
+                            modifier = Modifier.weight(1f, fill = false).alignByBaseline(),
+                            fontSize = (numberSize / fontScale).sp,
+                            lineHeight = (numberSize / fontScale).sp,
+                            fontWeight = FontWeight.Light,
+                            letterSpacing = (-2).sp,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                        if (period.isNotEmpty()) {
+                            Text(
+                                period,
+                                modifier = Modifier.alignByBaseline(),
+                                fontSize = ((numberSize * 0.19f).coerceIn(12f, 34f) / fontScale).sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1
+                            )
+                        }
                     }
-                    Text(clock.secondaryTimeText, fontSize = 15.sp, fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurface)
+                }
+                if (showSecondaryClock) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+                    ) {
+                        Icon(Icons.Outlined.Public, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            clock.secondaryZoneLabel.ifBlank { "Secondary" }.replace('_', ' '),
+                            modifier = Modifier.weight(1f, fill = false),
+                            fontSize = (secondarySize * 0.8f).sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            clock.secondaryTimeText, fontSize = secondarySize.sp, fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface, maxLines = 1
+                        )
+                    }
                 }
             }
         }
@@ -319,7 +389,7 @@ private fun Agenda(state: DashboardUiState, onPermission: () -> Unit, modifier: 
 private fun WeatherFace(
     state: WeatherUiState, units: TemperatureUnit, permission: Boolean,
     onRefresh: () -> Unit, onPermission: () -> Unit,
-    onChooseCity: () -> Unit, compact: Boolean, modifier: Modifier
+    onChooseCity: () -> Unit, compact: Boolean, showRunningConditions: Boolean, modifier: Modifier
 ) {
     Panel(modifier) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(if (compact) 12.dp else 20.dp),
@@ -343,7 +413,7 @@ private fun WeatherFace(
             }
             val data = state.data
             if (data != null) {
-                WeatherDetails(data, units, compact)
+                WeatherDetails(data, units, compact, showRunningConditions)
                 Text("Weather by " + data.source, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (state.errorMessage != null) {
                     Text("Refresh failed. Showing the saved forecast.", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
@@ -376,7 +446,7 @@ private fun WeatherFace(
 }
 
 @Composable
-private fun WeatherDetails(bundle: WeatherBundle, units: TemperatureUnit, compact: Boolean) {
+private fun WeatherDetails(bundle: WeatherBundle, units: TemperatureUnit, compact: Boolean, showRunningConditions: Boolean) {
     val zone = bundle.timeZoneId?.let(ZoneId::of) ?: ZoneId.systemDefault()
     val now = Instant.now()
     val remainingHours = bundle.hourly.filter { it.time.isAfter(now) }
@@ -426,6 +496,7 @@ private fun WeatherDetails(bundle: WeatherBundle, units: TemperatureUnit, compac
             Text(" / ${day.minTemp.roundToInt()}°", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
+    if (!showRunningConditions) return
     val feelsF = if (units == TemperatureUnit.IMPERIAL) bundle.current.feelsLike else bundle.current.feelsLike * 9 / 5 + 32
     val severe = feelsF <= 20 || feelsF >= 88 || (bundle.current.humidity ?: 0) >= 85
     val caution = feelsF >= 75 || (bundle.current.humidity ?: 0) >= 70
@@ -476,6 +547,7 @@ private fun DashboardSettings(
     zoneId: String, units: TemperatureUnit,
     onChooseCity: () -> Unit,
     onBedtimeSettings: () -> Unit,
+    onCustomize: () -> Unit,
     onUnits: () -> Unit, onRefresh: () -> Unit,
     onDismiss: () -> Unit, onSave: (String, String) -> Unit
 ) {
@@ -487,6 +559,11 @@ private fun DashboardSettings(
         title = { Text("Dashboard settings", fontSize = 22.sp) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = onCustomize, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Outlined.Dashboard, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Customize dashboard")
+                }
                 TextButton(onClick = onBedtimeSettings, modifier = Modifier.fillMaxWidth()) {
                     Icon(Icons.Outlined.Bedtime, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
