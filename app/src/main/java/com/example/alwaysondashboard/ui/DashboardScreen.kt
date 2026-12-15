@@ -9,428 +9,338 @@ import android.content.pm.PackageManager
 import android.os.BatteryManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.BatteryAlert
-import androidx.compose.material.icons.filled.BatteryChargingFull
-import androidx.compose.material.icons.filled.BatteryFull
-import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.DirectionsRun
-import androidx.compose.material.icons.filled.Event
-import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.LightMode
-import androidx.compose.material.icons.filled.LocationOn
-import androidx.compose.material.icons.filled.PanTool
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.SwapHoriz
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextField
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import com.example.alwaysondashboard.R
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.alwaysondashboard.BedsideState
+import com.example.alwaysondashboard.BedsideViewModel
 import com.example.alwaysondashboard.ClockState
+import com.example.alwaysondashboard.DashboardUiState
 import com.example.alwaysondashboard.DashboardViewModel
 import com.example.alwaysondashboard.WeatherUiState
-import com.example.alwaysondashboard.data.CalendarEvent
-import com.example.alwaysondashboard.data.HourlyWeather
-import com.example.alwaysondashboard.data.TemperatureUnit
-import com.example.alwaysondashboard.data.WeatherBundle
+import com.example.alwaysondashboard.data.*
 import com.example.alwaysondashboard.ui.theme.AlwaysOnDashboardTheme
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-
-private data class DashboardMetrics(
-    val cardPadding: androidx.compose.ui.unit.Dp,
-    val sectionSpacing: androidx.compose.ui.unit.Dp,
-    val clockSize: androidx.compose.ui.unit.TextUnit,
-    val ampmSize: androidx.compose.ui.unit.TextUnit,
-    val dateSize: androidx.compose.ui.unit.TextUnit,
-    val headingSize: androidx.compose.ui.unit.TextUnit,
-    val tempSize: androidx.compose.ui.unit.TextUnit,
-    val chipWidth: androidx.compose.ui.unit.Dp,
-    val chipHeight: androidx.compose.ui.unit.Dp,
-    val hourlySpacing: androidx.compose.ui.unit.Dp
-)
-
-private val CompactMetrics = DashboardMetrics(
-    cardPadding = 12.dp,
-    sectionSpacing = 8.dp,
-    clockSize = 52.sp,
-    ampmSize = 18.sp,
-    dateSize = 16.sp,
-    headingSize = 16.sp,
-    tempSize = 44.sp,
-    chipWidth = 64.dp,
-    chipHeight = 72.dp,
-    hourlySpacing = 0.dp
-)
-
-private val DefaultMetrics = DashboardMetrics(
-    cardPadding = 16.dp,
-    sectionSpacing = 12.dp,
-    clockSize = 66.sp, 
-    ampmSize = 20.sp,
-    dateSize = 18.sp,
-    headingSize = 18.sp,
-    tempSize = 52.sp,
-    chipWidth = 72.dp,
-    chipHeight = 80.dp,
-    hourlySpacing = 0.dp
-)
+import kotlin.math.roundToInt
 
 @Composable
-fun DashboardScreen(
-    viewModel: DashboardViewModel
-) {
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+internal fun DashboardScreen(viewModel: DashboardViewModel, bedsideViewModel: BedsideViewModel, bedside: BedsideState) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val config = LocalConfiguration.current
-    val metrics = if (config.smallestScreenWidthDp < 600) CompactMetrics else DefaultMetrics
-    val isNarrowScreen = config.screenWidthDp < 700
-    val leftWeight = if (isNarrowScreen) 0.45f else 0.4f
-    val rightWeight = 1f - leftWeight
-    val systemDark = isSystemInDarkTheme()
-    var useDarkTheme by rememberSaveable { mutableStateOf(systemDark) }
+    var dark by rememberSaveable { mutableStateOf(true) }
     var themeOverridden by rememberSaveable { mutableStateOf(false) }
-
-    var showApiDialog by rememberSaveable { mutableStateOf(false) }
-    var apiInput by rememberSaveable { mutableStateOf("") }
-    var selectedZoneId by rememberSaveable { mutableStateOf(uiState.secondaryZoneId) }
-    val zoneOptions = remember {
-        listOf(
-            "Asia/Kolkata",
-            "America/New_York",
-            "America/Los_Angeles",
-            "Europe/London",
-            "Europe/Paris",
-            "Asia/Tokyo"
+    var settings by rememberSaveable { mutableStateOf(false) }
+    var bedtimeSettings by rememberSaveable { mutableStateOf(false) }
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        viewModel.onPermissionsUpdated(
+            hasPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) ||
+                hasPermission(context, Manifest.permission.ACCESS_FINE_LOCATION),
+            hasPermission(context, Manifest.permission.READ_CALENDAR)
         )
     }
-
-    LaunchedEffect(uiState.secondaryZoneId) {
-        selectedZoneId = uiState.secondaryZoneId
-    }
-
-    val locationPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestMultiplePermissions(),
-        onResult = { result ->
-            val hasLocation = result[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
-                    result[Manifest.permission.ACCESS_COARSE_LOCATION] == true
-            viewModel.onPermissionsUpdated(
-                hasLocation = hasLocation,
-                hasCalendar = uiState.hasCalendarPermission
-            )
-        }
-    )
-    val calendarPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission(),
-        onResult = { granted ->
-            viewModel.onPermissionsUpdated(
-                hasLocation = uiState.hasLocationPermission,
-                hasCalendar = granted
-            )
-        }
-    )
-
     LaunchedEffect(Unit) {
-        val hasLocation = hasLocationPermission(context)
-        val hasCalendar = hasCalendarPermission(context)
-        viewModel.onPermissionsUpdated(hasLocation, hasCalendar)
-        if (hasLocation) {
-            viewModel.refreshWeather()
+        viewModel.onPermissionsUpdated(
+            hasPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) ||
+                hasPermission(context, Manifest.permission.ACCESS_FINE_LOCATION),
+            hasPermission(context, Manifest.permission.READ_CALENDAR)
+        )
+    }
+    LaunchedEffect(state.weather.data, state.clock.timeText) {
+        val bundle = state.weather.data
+        if (!themeOverridden && bundle?.sunrise != null && bundle.sunset != null) {
+            val now = Instant.now()
+            dark = now.isBefore(bundle.sunrise) || now.isAfter(bundle.sunset)
         }
-        if (hasCalendar) {
-            viewModel.refreshCalendar()
+    }
+    if (bedside.active) {
+        BedsideScreen(state.clock, bedside.preferences, bedsideViewModel::updatePreferences, bedsideViewModel::exit)
+        return
+    }
+    AlwaysOnDashboardTheme(useDarkTheme = dark) {
+        DashboardContent(
+            state = state,
+            dark = dark,
+            onTheme = { themeOverridden = true; dark = !dark },
+            onSettings = { settings = true },
+            onRefresh = { viewModel.refreshWeather(forceFreshLocation = true) },
+            onCalendarPermission = {
+                permissionLauncher.launch(arrayOf(Manifest.permission.READ_CALENDAR))
+            },
+            onLocationPermission = {
+                permissionLauncher.launch(arrayOf(
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION
+                ))
+            }
+        )
+        if (settings) {
+            DashboardSettings(
+                zoneId = state.secondaryZoneId,
+                units = state.units,
+                onBedtimeSettings = { settings = false; bedtimeSettings = true },
+                onUnits = viewModel::toggleUnits,
+                onRefresh = { viewModel.refreshWeather(forceFreshLocation = true); settings = false },
+                onDismiss = { settings = false },
+                onSave = { key, zone ->
+                    viewModel.updateSecondaryZone(zone)
+                    if (key.isNotBlank()) viewModel.updateApiKey(key)
+                    settings = false
+                }
+            )
+        }
+        if (bedtimeSettings) {
+            BedsideSettingsDialog(
+                preferences = bedside.preferences,
+                onDismiss = { bedtimeSettings = false },
+                onSave = { bedsideViewModel.updatePreferences(it); bedtimeSettings = false },
+                onEnter = {
+                    bedsideViewModel.updatePreferences(it)
+                    bedtimeSettings = false
+                    bedsideViewModel.enter()
+                }
+            )
         }
     }
+}
 
-    val autoTheme = remember(uiState.weather.data, uiState.clock) {
-        deriveAutoTheme(uiState.weather.data)
-    }
-    if (!themeOverridden && autoTheme != null && autoTheme != useDarkTheme) {
-        useDarkTheme = autoTheme
-    }
-
-    AlwaysOnDashboardTheme(useDarkTheme = useDarkTheme) {
-        Surface(
-            modifier = Modifier.fillMaxSize()
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(
-                                MaterialTheme.colorScheme.surface,
-                                MaterialTheme.colorScheme.surfaceVariant
-                            )
-                        )
-                    )
+@Composable
+private fun DashboardContent(
+    state: DashboardUiState,
+    dark: Boolean,
+    onTheme: () -> Unit = {},
+    onSettings: () -> Unit = {},
+    onRefresh: () -> Unit = {},
+    onCalendarPermission: () -> Unit = {},
+    onLocationPermission: () -> Unit = {}
+) {
+    Surface(color = MaterialTheme.colorScheme.background) {
+        BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
+            val landscape = maxWidth > maxHeight
+            val compact = maxHeight < 420.dp
+            val gap = if (compact) 10.dp else 16.dp
+            Column(
+                Modifier.fillMaxSize().padding(horizontal = if (compact) 16.dp else 24.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(gap)
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    val leftModifier = Modifier
-                        .weight(leftWeight)
-                        .fillMaxHeight()
-                    val rightModifier = Modifier
-                        .weight(rightWeight)
-                        .fillMaxHeight()
-
-                    Column(
-                        modifier = leftModifier
-                    ) {
-                        ClockPanel(
-                            clock = uiState.clock,
-                            metrics = metrics,
-                            isDarkTheme = useDarkTheme,
-                            onToggleTheme = {
-                                themeOverridden = true
-                                useDarkTheme = !useDarkTheme
-                            },
-                            onSettingsClick = { showApiDialog = true },
-                            lastUpdatedMillis = uiState.weather.lastUpdatedMillis
-                        )
-                        Spacer(modifier = Modifier.height(metrics.sectionSpacing))
-                        CalendarPanel(
-                            events = uiState.calendarEvents,
-                            upcomingEvents = uiState.upcomingEvents,
-                            defaultToUpcoming = uiState.defaultUpcomingTab,
-                            hasPermission = uiState.hasCalendarPermission,
-                            onRequestPermission = {
-                                calendarPermissionLauncher.launch(Manifest.permission.READ_CALENDAR)
-                            },
-                            metrics = metrics,
-                            modifier = Modifier.weight(1f)
-                        )
+                DashboardHeader(state.clock.dateText, dark, onTheme, onSettings)
+                if (landscape) {
+                    Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                        Column(Modifier.weight(0.47f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(gap)) {
+                            ClockFace(state.clock, compact, Modifier.weight(0.61f))
+                            Agenda(state, onCalendarPermission, Modifier.weight(0.39f), compact)
+                        }
+                        WeatherFace(state.weather, state.units, state.hasLocationPermission,
+                            onRefresh, onLocationPermission, onSettings,
+                            compact, Modifier.weight(0.53f).fillMaxHeight())
                     }
-                    Column(
-                        modifier = rightModifier
-                    ) {
-                        WeatherPanel(
-                            state = uiState.weather,
-                            units = uiState.units,
-                            onRefresh = { viewModel.refreshWeather(forceFreshLocation = true) },
-                            onToggleUnits = { viewModel.toggleUnits() },
-                            onRequestPermission = {
-                                locationPermissionLauncher.launch(
-                                    arrayOf(
-                                        Manifest.permission.ACCESS_FINE_LOCATION,
-                                        Manifest.permission.ACCESS_COARSE_LOCATION
-                                    )
-                                )
-                            },
-                            hasLocationPermission = uiState.hasLocationPermission,
-                            metrics = metrics,
-                            modifier = Modifier.weight(1f)
-                        )
+                } else {
+                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(gap)) {
+                        ClockFace(state.clock, false, Modifier.fillMaxWidth().height(230.dp))
+                        WeatherFace(state.weather, state.units, state.hasLocationPermission,
+                            onRefresh, onLocationPermission, onSettings,
+                            false, Modifier.fillMaxWidth().height(420.dp))
+                        Agenda(state, onCalendarPermission, Modifier.fillMaxWidth().height(240.dp), false)
                     }
                 }
             }
         }
     }
+}
 
-    if (showApiDialog) {
-        var zoneMenuExpanded by remember { mutableStateOf(false) }
-        AlertDialog(
-            onDismissRequest = { showApiDialog = false },
-            title = { Text("Set OpenWeather API key") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    TextField(
-                        value = apiInput,
-                        onValueChange = { apiInput = it },
-                        placeholder = { Text("Enter API key") },
-                        singleLine = true
-                    )
-                    Text(text = "Secondary time zone", style = MaterialTheme.typography.labelMedium)
-                    Box {
-                        TextButton(
-                            onClick = { zoneMenuExpanded = true },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(selectedZoneId, modifier = Modifier.weight(1f))
-                            Icon(
-                                imageVector = Icons.Default.ArrowDropDown,
-                                contentDescription = "Select timezone"
-                            )
-                        }
-                        DropdownMenu(
-                            expanded = zoneMenuExpanded,
-                            onDismissRequest = { zoneMenuExpanded = false }
-                        ) {
-                            zoneOptions.forEach { id ->
-                                DropdownMenuItem(
-                                    text = { Text(id) },
-                                    onClick = {
-                                        selectedZoneId = id
-                                        zoneMenuExpanded = false
-                                    }
-                                )
+@Composable
+private fun DashboardHeader(date: String, dark: Boolean, onTheme: () -> Unit, onSettings: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Outlined.Update, null, Modifier.size(19.dp), tint = MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.width(8.dp))
+        Text(stringResource(R.string.app_name).uppercase(java.util.Locale.getDefault()), fontSize = 11.sp, letterSpacing = 2.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.width(16.dp))
+        Text(date, Modifier.weight(1f), fontSize = 12.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        BatteryStatus()
+        IconButton(onClick = onTheme, modifier = Modifier.size(48.dp)) {
+            Icon(if (dark) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
+                if (dark) "Use light theme" else "Use dark theme", Modifier.size(19.dp))
+        }
+        IconButton(onClick = onSettings, modifier = Modifier.size(48.dp)) {
+            Icon(Icons.Outlined.Tune, "Settings", Modifier.size(19.dp))
+        }
+    }
+}
+
+@Composable
+private fun Panel(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Surface(modifier, shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))) {
+        Column(Modifier.fillMaxSize(), content = content)
+    }
+}
+
+@Composable
+private fun ClockFace(clock: ClockState, compact: Boolean, modifier: Modifier) {
+    Panel(modifier) {
+        BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = if (compact) 10.dp else 18.dp)) {
+            val numberSize = (maxWidth.value * 0.29f).coerceIn(44f, 112f) / LocalDensity.current.fontScale.coerceAtLeast(1f)
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
+                Eyebrow("LOCAL TIME", MaterialTheme.colorScheme.primary)
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(clock.timeText.substringBeforeLast(" ", clock.timeText),
+                        fontSize = numberSize.sp, lineHeight = (numberSize * 1.05f).sp,
+                        fontWeight = FontWeight.Light, letterSpacing = (-3).sp, maxLines = 1,
+                        modifier = Modifier.weight(1f, fill = false))
+                    Text(clock.timeText.substringAfterLast(" ", ""),
+                        Modifier.padding(start = 8.dp, bottom = 9.dp),
+                        fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.primary)
+                }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Outlined.Public, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.width(6.dp))
+                        Text(clock.secondaryZoneLabel.ifBlank { "Secondary" }.replace('_', ' '), fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                    }
+                    Text(clock.secondaryTimeText, fontSize = 15.sp, fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Agenda(state: DashboardUiState, onPermission: () -> Unit, modifier: Modifier, compact: Boolean) {
+    var upcoming by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(state.defaultUpcomingTab) { upcoming = state.defaultUpcomingTab }
+    val events = if (upcoming) state.upcomingEvents else state.calendarEvents
+    Panel(modifier) {
+        Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = if (compact) 2.dp else 10.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Eyebrow("AGENDA", MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = { upcoming = false }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                    Text("Today", fontSize = 12.sp, color = if (!upcoming) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                TextButton(onClick = { upcoming = true }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                    Text("Upcoming", fontSize = 12.sp, color = if (upcoming) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            if (!state.hasCalendarPermission) {
+                TextButton(onClick = onPermission, contentPadding = PaddingValues(0.dp)) {
+                    Icon(Icons.Outlined.Event, null, Modifier.size(17.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Connect your calendar", fontSize = 13.sp)
+                }
+            } else if (events.isEmpty()) {
+                Row(Modifier.weight(1f).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.CheckCircle, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.secondary)
+                    Spacer(Modifier.width(10.dp))
+                    Column {
+                        Text(if (upcoming) "A little room ahead." else "Your day is clear.", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                        if (!compact) Text("Nothing scheduled ${if (upcoming) "this week" else "today"}.",
+                            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            } else {
+                LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    items(events, key = { "${it.id}-${it.startMillis}" }) { event ->
+                        Row {
+                            Box(Modifier.width(3.dp).height(30.dp).background(MaterialTheme.colorScheme.secondary, RoundedCornerShape(2.dp)))
+                            Spacer(Modifier.width(10.dp))
+                            Column {
+                                Text(event.title, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                val zone = ZoneId.systemDefault()
+                                val start = Instant.ofEpochMilli(event.startMillis).atZone(zone)
+                                val end = Instant.ofEpochMilli(event.endMillis).atZone(zone)
+                                val formatter = DateTimeFormatter.ofPattern("h:mm a")
+                                val day = if (upcoming) start.format(DateTimeFormatter.ofPattern("EEE, MMM d")) + " · " else ""
+                                val time = day + if (event.allDay) "All day" else "${start.format(formatter)} – ${end.format(formatter)}"
+                                Text(time, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    if (apiInput.isNotBlank()) {
-                        viewModel.updateApiKey(apiInput)
-                    }
-                    if (selectedZoneId.isNotBlank()) {
-                        viewModel.updateSecondaryZone(selectedZoneId)
-                    }
-                    showApiDialog = false
-                }) {
-                    Text("Save")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showApiDialog = false }) {
-                    Text("Cancel")
-                }
             }
-        )
+        }
     }
 }
 
 @Composable
-private fun ClockPanel(
-    clock: ClockState,
-    metrics: DashboardMetrics,
-    isDarkTheme: Boolean,
-    onToggleTheme: () -> Unit,
-    onSettingsClick: () -> Unit,
-    lastUpdatedMillis: Long?
+private fun WeatherFace(
+    state: WeatherUiState, units: TemperatureUnit, permission: Boolean,
+    onRefresh: () -> Unit, onPermission: () -> Unit,
+    onSettings: () -> Unit, compact: Boolean, modifier: Modifier
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(metrics.cardPadding)
-        ) {
-            val config = LocalConfiguration.current
-            val sizeScale = if (config.screenWidthDp < 600 || config.smallestScreenWidthDp < 600) 0.82f else 1f
-            Column(
-                verticalArrangement = Arrangement.spacedBy(metrics.sectionSpacing / 1.5f)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    TimeBlock(
-                        timeText = clock.timeText,
-                        label = "Local",
-                        metrics = metrics,
-                        modifier = Modifier.weight(1f),
-                        sizeScale = sizeScale
-                    )
-                    TimeBlock(
-                        timeText = clock.secondaryTimeText,
-                        label = clock.secondaryZoneLabel.ifEmpty { "Secondary" },
-                        metrics = metrics,
-                        modifier = Modifier.weight(1f),
-                        sizeScale = sizeScale
-                    )
+    Panel(modifier) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(if (compact) 12.dp else 20.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 12.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.LocationOn, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.secondary)
+                Spacer(Modifier.width(4.dp))
+                Text(state.data?.locationLabel ?: "Your weather", Modifier.weight(1f),
+                    fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (state.isLoading && state.data != null) {
+                    CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 1.5.dp)
                 }
-                Text(
-                    text = clock.dateText,
-                    style = MaterialTheme.typography.titleMedium.copy(fontSize = metrics.dateSize),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                lastUpdatedMillis?.let { ts ->
-                    val timeStr = Instant.ofEpochMilli(ts)
-                        .atZone(ZoneId.systemDefault())
-                        .toLocalTime()
-                        .format(DateTimeFormatter.ofPattern("HH:mm"))
-                    Text(
-                        text = "Updated $timeStr",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                state.lastUpdatedMillis?.let {
+                    val updated = Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault())
+                        .format(DateTimeFormatter.ofPattern("h:mm a"))
+                    Text("Updated $updated", Modifier.padding(start = 8.dp),
+                        fontSize = 10.sp, lineHeight = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            Row(
-                modifier = Modifier.align(Alignment.BottomEnd),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(
-                    onClick = onToggleTheme,
-                    modifier = Modifier.size(24.dp)
-                ) {
-                    Icon(
-                        imageVector = if (isDarkTheme) Icons.Default.LightMode else Icons.Default.DarkMode,
-                        contentDescription = "Toggle theme",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+            val data = state.data
+            if (data != null) {
+                WeatherDetails(data, units, compact)
+                if (state.errorMessage != null) {
+                    Text("Couldn't refresh. Showing the last update.", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
                 }
-                BatteryIndicator()
-                IconButton(
-                    onClick = onSettingsClick,
-                    modifier = Modifier.size(24.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Settings,
-                        contentDescription = "Settings",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+            } else {
+                val missingKey = state.errorMessage?.contains("API", ignoreCase = true) == true
+                Column(Modifier.fillMaxWidth().padding(vertical = if (compact) 12.dp else 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Icon(Icons.Outlined.CloudQueue, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.secondary)
+                    Text(when { state.isLoading -> "Finding your forecast"; !permission -> "Weather, where you are."; missingKey -> "Connect your forecast."; else -> "Weather is taking a moment." },
+                        fontSize = 20.sp, fontWeight = FontWeight.Medium)
+                    Text(when { state.isLoading -> "Getting your location and latest conditions…"; !permission -> "Allow location to see your local conditions."; missingKey -> "Add your OpenWeather key in Settings to get started."; else -> "Check that location is on, then try again." },
+                        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (state.isLoading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
+                    else Button(onClick = when { !permission -> onPermission; missingKey -> onSettings; else -> onRefresh }) {
+                        Text(when { !permission -> "Allow location"; missingKey -> "Open settings"; else -> "Try again" })
+                    }
                 }
             }
         }
@@ -438,600 +348,184 @@ private fun ClockPanel(
 }
 
 @Composable
-private fun TimeBlock(
-    timeText: String,
-    label: String,
-    metrics: DashboardMetrics,
-    modifier: Modifier = Modifier,
-    sizeScale: Float = 1f
-) {
-    val parts = timeText.trim().split(" ")
-    val mainTime = if (parts.size >= 2) parts.dropLast(1).joinToString(" ") else timeText
-    val ampm = if (parts.size >= 2) parts.last() else ""
-    val ampmLabel = when {
-        ampm.startsWith("a", ignoreCase = true) -> "A"
-        ampm.startsWith("p", ignoreCase = true) -> "P"
-        else -> ampm
+private fun WeatherDetails(bundle: WeatherBundle, units: TemperatureUnit, compact: Boolean) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(bundle.current.temperature.roundToInt().toString(), fontSize = if (compact) 44.sp else 64.sp,
+                    lineHeight = if (compact) 46.sp else 66.sp, fontWeight = FontWeight.Light, letterSpacing = (-2).sp)
+                Text(units.symbol, Modifier.padding(start = 4.dp), fontSize = 21.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Text("${bundle.current.description} · Feels ${bundle.current.feelsLike.roundToInt()}°",
+                fontSize = 12.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+        }
+        Icon(weatherIcon(bundle.current.icon), bundle.current.description,
+            Modifier.size(if (compact) 46.dp else 64.dp), tint = MaterialTheme.colorScheme.primary)
     }
-    Column(
-        modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = mainTime,
-                modifier = Modifier.alignByBaseline(),
-                style = MaterialTheme.typography.displayLarge.copy(fontSize = metrics.clockSize * 0.95f * sizeScale),
-                fontWeight = FontWeight.Bold
-            )
-            if (ampm.isNotEmpty()) {
-                Spacer(modifier = Modifier.width(3.dp))
-                Text(
-                    text = ampmLabel,
-                    modifier = Modifier.alignByBaseline(),
-                    style = MaterialTheme.typography.titleMedium.copy(fontSize = metrics.ampmSize * 0.75f * sizeScale),
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+    if (bundle.hourly.isNotEmpty()) {
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(bundle.hourly, key = { it.time }) { hour ->
+                Column(Modifier.width(62.dp).background(MaterialTheme.colorScheme.background, RoundedCornerShape(12.dp))
+                    .padding(horizontal = 4.dp, vertical = if (compact) 6.dp else 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(hour.time.atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("ha")), fontSize = 10.sp, lineHeight = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                    Icon(weatherIcon(hour.icon), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                    Text("${hour.temperature.roundToInt()}°", fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Outlined.WaterDrop, null, Modifier.size(10.dp), tint = MaterialTheme.colorScheme.secondary)
+                        Text("${((hour.precipitationChance ?: 0.0) * 100).roundToInt()}%", fontSize = 10.sp, lineHeight = 13.sp,
+                            color = MaterialTheme.colorScheme.secondary, maxLines = 1)
+                    }
+                }
             }
         }
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+    }
+    bundle.tomorrow?.let { day ->
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Icon(weatherIcon(day.icon), null, Modifier.size(21.dp), tint = MaterialTheme.colorScheme.secondary)
+            Spacer(Modifier.width(8.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Tomorrow", fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium)
+                Text(day.description, fontSize = 11.sp, lineHeight = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Text("${day.maxTemp.roundToInt()}°", fontSize = 17.sp, fontWeight = FontWeight.Medium)
+            Text(" / ${day.minTemp.roundToInt()}°", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+    val feelsF = if (units == TemperatureUnit.IMPERIAL) bundle.current.feelsLike else bundle.current.feelsLike * 9 / 5 + 32
+    val severe = feelsF <= 20 || feelsF >= 88 || (bundle.current.humidity ?: 0) >= 85
+    val caution = feelsF >= 75 || (bundle.current.humidity ?: 0) >= 70
+    Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = RoundedCornerShape(10.dp)) {
+        Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.DirectionsRun, null, Modifier.size(17.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
+            Spacer(Modifier.width(6.dp))
+            Text(if (severe) "Running · Consider an indoor session" else if (caution) "Running · Take it easy and hydrate" else "Running · Comfortable conditions",
+                fontSize = 11.sp, color = MaterialTheme.colorScheme.onSecondaryContainer)
+        }
     }
 }
 
 @Composable
-private fun BatteryIndicator(modifier: Modifier = Modifier) {
+private fun Eyebrow(text: String, color: Color) {
+    Text(text, fontSize = 10.sp, letterSpacing = 1.5.sp, fontWeight = FontWeight.SemiBold, color = color)
+}
+
+@Composable
+private fun BatteryStatus() {
     val context = LocalContext.current
     var level by remember { mutableStateOf<Int?>(null) }
     var charging by remember { mutableStateOf(false) }
-
     DisposableEffect(context) {
         val receiver = object : BroadcastReceiver() {
-            override fun onReceive(ctx: Context?, intent: Intent?) {
-                val rawLevel = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+            override fun onReceive(context: Context?, intent: Intent?) {
+                val raw = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
                 val scale = intent?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
-                level = if (rawLevel >= 0 && scale > 0) (rawLevel * 100 / scale) else level
-                val status = intent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+                level = if (raw >= 0 && scale > 0) raw * 100 / scale else null
+                val status = intent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
                 charging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
             }
         }
-        val filter = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
-        context.registerReceiver(receiver, filter)
+        val battery = ContextCompat.registerReceiver(context, receiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED)
+        battery?.let { receiver.onReceive(context, it) }
         onDispose { context.unregisterReceiver(receiver) }
     }
-
-    val icon = when {
-        charging -> Icons.Filled.BatteryChargingFull
-        (level ?: 100) <= 15 -> Icons.Filled.BatteryAlert
-        else -> Icons.Filled.BatteryFull
-    }
-    val tint = if ((level ?: 100) <= 15) Color(0xFFB91C1C) else MaterialTheme.colorScheme.onSurfaceVariant
-
-    Row(
-        modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = level?.let { "Battery $it%" } ?: "Battery",
-            tint = tint,
-            modifier = Modifier.size(20.dp)
-        )
-        level?.let {
-            Text(
-                text = "$it%",
-                style = MaterialTheme.typography.labelMedium,
-                color = tint
-            )
-        }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(if (charging) Icons.Outlined.BatteryChargingFull else Icons.Outlined.BatteryFull,
+            if (charging) "Connected to power" else "On battery", Modifier.size(15.dp),
+            tint = MaterialTheme.colorScheme.secondary)
+        level?.let { Text("$it%", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
 }
 
 @Composable
-private fun CalendarPanel(
-    events: List<CalendarEvent>,
-    upcomingEvents: List<CalendarEvent>,
-    defaultToUpcoming: Boolean,
-    hasPermission: Boolean,
-    onRequestPermission: () -> Unit,
-    metrics: DashboardMetrics,
-    modifier: Modifier = Modifier
+private fun DashboardSettings(
+    zoneId: String, units: TemperatureUnit,
+    onBedtimeSettings: () -> Unit,
+    onUnits: () -> Unit, onRefresh: () -> Unit,
+    onDismiss: () -> Unit, onSave: (String, String) -> Unit
 ) {
-    Card(
-        modifier = modifier
-            .fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier
-                .padding(metrics.cardPadding)
-                .fillMaxSize(),
-            verticalArrangement = Arrangement.spacedBy(metrics.sectionSpacing)
-        ) {
-            var selectedTab by rememberSaveable(defaultToUpcoming) {
-                mutableStateOf(if (defaultToUpcoming) CalendarTab.Upcoming else CalendarTab.Today)
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Calendar",
-                        style = MaterialTheme.typography.titleMedium.copy(fontSize = metrics.headingSize),
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        CalendarTab.values().forEach { tab ->
-                            val selected = selectedTab == tab
-                            TextButton(
-                                onClick = { selectedTab = tab },
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
-                            ) {
-                                Text(
-                                    text = tab.label,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                        }
-                    }
+    var key by rememberSaveable { mutableStateOf("") }
+    var selectedZone by rememberSaveable { mutableStateOf(zoneId) }
+    var expanded by remember { mutableStateOf(false) }
+    val zones = SecondaryTimeZones.choices
+    AlertDialog(onDismissRequest = onDismiss,
+        title = { Text("Dashboard settings", fontSize = 22.sp) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = onBedtimeSettings, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Outlined.Bedtime, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Bedtime & night mode")
                 }
-                Icon(
-                    imageVector = Icons.Default.Event,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary
-                )
-            }
-
-            if (!hasPermission) {
-                PermissionPrompt(
-                    message = "Allow calendar access to show your events.",
-                    onRequestPermission = onRequestPermission,
-                    icon = Icons.Default.Event
-                )
-            } else {
-                val list = if (selectedTab == CalendarTab.Today) events else upcomingEvents
-                if (list.isEmpty()) {
-                    Text(
-                        text = if (selectedTab == CalendarTab.Today) "No events scheduled today." else "No upcoming events.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                } else {
-                    LazyColumn(
-                        verticalArrangement = Arrangement.spacedBy(metrics.sectionSpacing / 1.5f),
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        items(list) { event ->
-                            CalendarEventRow(
-                                event = event,
-                                metrics = metrics,
-                                showDay = selectedTab == CalendarTab.Upcoming
-                            )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    TextButton(onClick = onUnits) {
+                        Text(if (units == TemperatureUnit.IMPERIAL) "Use Celsius (°C)" else "Use Fahrenheit (°F)")
+                    }
+                    TextButton(onClick = onRefresh) { Text("Refresh weather") }
+                }
+                OutlinedTextField(value = key, onValueChange = { key = it }, label = { Text("OpenWeather API key") },
+                    singleLine = true, visualTransformation = PasswordVisualTransformation())
+                Text("Leave blank to keep the current key.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("SECONDARY CLOCK", fontSize = 10.sp, letterSpacing = 1.5.sp, color = MaterialTheme.colorScheme.primary)
+                Box {
+                    TextButton(onClick = { expanded = true }) {
+                        Text(SecondaryTimeZones.settingsLabel(selectedZone), Modifier.weight(1f))
+                        Icon(Icons.Outlined.ExpandMore, "Choose secondary time zone")
+                    }
+                    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                        zones.forEach { zone ->
+                            DropdownMenuItem(text = { Text(zone.settingsLabel) }, onClick = { selectedZone = zone.zoneId; expanded = false })
                         }
                     }
                 }
             }
-        }
-    }
+        },
+        confirmButton = { TextButton(onClick = { onSave(key, selectedZone) }) { Text("Save changes") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
 }
 
-private enum class CalendarTab(val label: String) {
-    Today("Today"),
-    Upcoming("Upcoming")
+private fun weatherIcon(code: String?): ImageVector = when (code?.take(2)) {
+    "01" -> if (code.endsWith("n")) Icons.Outlined.DarkMode else Icons.Outlined.WbSunny
+    "02" -> Icons.Outlined.WbCloudy
+    "03", "04" -> Icons.Outlined.Cloud
+    "09", "10" -> Icons.Outlined.Grain
+    "11" -> Icons.Outlined.Thunderstorm
+    "13" -> Icons.Outlined.AcUnit
+    "50" -> Icons.Outlined.BlurOn
+    else -> Icons.Outlined.CloudQueue
 }
 
+private fun hasPermission(context: Context, permission: String) =
+    ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+
+@Preview(name = "On5 · Night", widthDp = 640, heightDp = 360)
+@Preview(name = "S7 · Night", widthDp = 640, heightDp = 360, fontScale = 1.3f)
+@Preview(name = "Pixel 7 · Night", widthDp = 914, heightDp = 411)
 @Composable
-private fun CalendarEventRow(event: CalendarEvent, metrics: DashboardMetrics, showDay: Boolean) {
-    val timeFormatter = DateTimeFormatter.ofPattern("h:mm a")
-    val dayFormatter = DateTimeFormatter.ofPattern("EEE, MMM d")
-    val start = Instant.ofEpochMilli(event.startMillis)
-        .atZone(ZoneId.systemDefault())
-        .toLocalDateTime()
-    val end = Instant.ofEpochMilli(event.endMillis)
-        .atZone(ZoneId.systemDefault())
-        .toLocalDateTime()
-
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            Text(
-                text = event.title,
-                style = MaterialTheme.typography.titleSmall.copy(fontSize = metrics.headingSize),
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = run {
-                    val timeText = if (event.allDay) {
-                        "All day"
-                    } else {
-                        "${start.format(timeFormatter)} - ${end.format(timeFormatter)}"
-                    }
-                    if (showDay) {
-                        "${start.toLocalDate().format(dayFormatter)} \u2022 $timeText"
-                    } else {
-                        timeText
-                    }
-                },
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
+private fun DashboardNightPreview() {
+    AlwaysOnDashboardTheme(useDarkTheme = true) { DashboardContent(previewState(), true) }
 }
 
+@Preview(name = "On5 · Day", widthDp = 640, heightDp = 360)
+@Preview(name = "Phone · Portrait", widthDp = 360, heightDp = 740)
 @Composable
-private fun WeatherPanel(
-    state: WeatherUiState,
-    units: TemperatureUnit,
-    onRefresh: () -> Unit,
-    onToggleUnits: () -> Unit,
-    onRequestPermission: () -> Unit,
-    hasLocationPermission: Boolean,
-    metrics: DashboardMetrics,
-    modifier: Modifier = Modifier
-) {
-    Card(
-        modifier = modifier
-            .fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(metrics.cardPadding),
-            verticalArrangement = Arrangement.spacedBy(metrics.sectionSpacing + 2.dp)
-        ) {
-            when {
-                state.data != null -> WeatherContent(
-                    bundle = state.data,
-                    units = units,
-                    metrics = metrics,
-                    onRefresh = onRefresh,
-                    onToggleUnits = onToggleUnits,
-                    isLoading = state.isLoading,
-                    lastUpdatedMillis = state.lastUpdatedMillis
-                )
-
-                state.isLoading -> {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        CircularProgressIndicator()
-                    }
-                }
-
-                !hasLocationPermission -> PermissionPrompt(
-                    message = "Allow location access to show weather.",
-                    onRequestPermission = onRequestPermission,
-                    icon = Icons.Default.LocationOn
-                )
-
-                state.errorMessage != null -> ErrorPrompt(
-                    message = state.errorMessage,
-                    onRetry = onRefresh
-                )
-            }
-        }
-    }
+private fun DashboardDayPreview() {
+    AlwaysOnDashboardTheme(useDarkTheme = false) { DashboardContent(previewState(), false) }
 }
 
-@Composable
-private fun WeatherContent(
-    bundle: WeatherBundle,
-    units: TemperatureUnit,
-    metrics: DashboardMetrics,
-    onRefresh: () -> Unit,
-    onToggleUnits: () -> Unit,
-    isLoading: Boolean,
-    lastUpdatedMillis: Long?
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(metrics.sectionSpacing * 0.4f)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Text(
-                    text = bundle.locationLabel,
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Medium
-                )
-                Text(
-                    text = bundle.current.description,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Column(
-                modifier = Modifier.padding(horizontal = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                if (isLoading) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                }
-                IconButton(onClick = onToggleUnits, modifier = Modifier.size(32.dp)) {
-                    Icon(imageVector = Icons.Default.SwapHoriz, contentDescription = "Swap units")
-                }
-                IconButton(onClick = onRefresh, modifier = Modifier.size(32.dp)) {
-                    Icon(imageVector = Icons.Default.Refresh, contentDescription = "Refresh")
-                }
-            }
-            Column(
-                modifier = Modifier.weight(1f),
-                horizontalAlignment = Alignment.End,
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Text(
-                    text = "${bundle.current.temperature.toInt()}${units.symbol}",
-                    style = MaterialTheme.typography.displayMedium.copy(fontSize = metrics.tempSize),
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "Feels like ${bundle.current.feelsLike.toInt()}${units.symbol}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-
-        if (bundle.hourly.isNotEmpty()) {
-            Text(
-                text = "Next hours",
-                style = MaterialTheme.typography.titleSmall.copy(fontSize = metrics.headingSize),
-                fontWeight = FontWeight.SemiBold
-            )
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(metrics.hourlySpacing)
-            ) {
-                items(bundle.hourly) { hour ->
-                    HourlyChip(hour, units, metrics)
-                }
-            }
-        }
-
-        bundle.tomorrow?.let { tomorrow ->
-            Card {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(metrics.cardPadding * 0.5f),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            "Tomorrow",
-                            fontWeight = FontWeight.SemiBold,
-                            style = MaterialTheme.typography.titleSmall.copy(fontSize = metrics.headingSize)
-                        )
-                        Text(
-                            text = tomorrow.description,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Text(
-                        text = "${tomorrow.maxTemp.toInt()} / ${tomorrow.minTemp.toInt()}${units.symbol}",
-                        style = MaterialTheme.typography.titleMedium.copy(fontSize = metrics.headingSize),
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-            }
-        }
-
-        RunningConditions(bundle = bundle, units = units, metrics = metrics, isLoading = isLoading)
-    }
-}
-
-@Composable
-private fun HourlyChip(hour: HourlyWeather, units: TemperatureUnit, metrics: DashboardMetrics) {
-    val time = hour.time.atZone(ZoneId.systemDefault()).toLocalTime()
-    val formatter = DateTimeFormatter.ofPattern("ha")
-    Card {
-        Column(
-            modifier = Modifier
-                .padding(6.dp)
-                .size(width = metrics.chipWidth, height = metrics.chipHeight),
-            verticalArrangement = Arrangement.SpaceBetween,
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(text = time.format(formatter))
-            Text(
-                text = "${hour.temperature.toInt()}${units.symbol}",
-                style = MaterialTheme.typography.titleMedium.copy(fontSize = metrics.headingSize),
-                fontWeight = FontWeight.SemiBold
-            )
-            Text(
-                text = "Precip ${((hour.precipitationChance ?: 0.0) * 100).toInt()}%",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
-}
-
-@Composable
-private fun PermissionPrompt(
-    message: String,
-    onRequestPermission: () -> Unit,
-    icon: ImageVector
-) {
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-        horizontalAlignment = Alignment.Start
-    ) {
-        Text(
-            text = message,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Button(onClick = onRequestPermission) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text("Grant permission")
-        }
-    }
-}
-
-@Composable
-private fun ErrorPrompt(
-    message: String,
-    onRetry: () -> Unit
-) {
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-        horizontalAlignment = Alignment.Start
-    ) {
-        Text(
-            text = message,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Button(onClick = onRetry) {
-            Icon(
-                imageVector = Icons.Default.Refresh,
-                contentDescription = null
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text("Retry")
-        }
-    }
-}
-
-@Composable
-private fun RunningConditions(
-    bundle: WeatherBundle,
-    units: TemperatureUnit,
-    metrics: DashboardMetrics,
-    isLoading: Boolean
-) {
-    val status = remember(bundle, units) { runningStatus(bundle, units) }
-    Card {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(metrics.cardPadding * 0.5f),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = "Running conditions",
-                    style = MaterialTheme.typography.titleSmall.copy(fontSize = metrics.headingSize),
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    text = status.label,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            if (isLoading) {
-                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-            } else {
-                Icon(
-                    imageVector = status.icon,
-                    contentDescription = status.label,
-                    tint = status.color,
-                    modifier = Modifier.size(32.dp)
-                )
-            }
-        }
-    }
-}
-
-private data class RunningStatus(val label: String, val color: Color, val icon: ImageVector)
-
-private fun runningStatus(bundle: WeatherBundle, units: TemperatureUnit): RunningStatus {
-    val feelsLike = bundle.current.feelsLike
-    val humidity = bundle.current.humidity ?: 0
-    val tempF = if (units == TemperatureUnit.IMPERIAL) feelsLike else (feelsLike * 9 / 5) + 32
-
-    return when {
-        tempF >= 88 || tempF <= 20 || humidity >= 85 -> RunningStatus(
-            label = "Extreme conditions: indoor suggested",
-            color = Color(0xFFB91C1C),
-            icon = Icons.Default.PanTool
-        )
-        tempF in 75.0..87.9 || humidity in 70..84 -> RunningStatus(
-            label = "Caution: hydrate, go easy",
-            color = Color(0xFFF59E0B),
-            icon = Icons.Default.DirectionsRun
-        )
-        else -> RunningStatus(
-            label = "No restrictions",
-            color = Color(0xFF16A34A),
-            icon = Icons.Default.DirectionsRun
-        )
-    }
-}
-
-private fun hasLocationPermission(context: android.content.Context): Boolean {
-    val coarse = ContextCompat.checkSelfPermission(
-        context,
-        Manifest.permission.ACCESS_COARSE_LOCATION
-    ) == PackageManager.PERMISSION_GRANTED
-    val fine = ContextCompat.checkSelfPermission(
-        context,
-        Manifest.permission.ACCESS_FINE_LOCATION
-    ) == PackageManager.PERMISSION_GRANTED
-    return coarse || fine
-}
-
-private fun hasCalendarPermission(context: android.content.Context): Boolean {
-    return ContextCompat.checkSelfPermission(
-        context,
-        Manifest.permission.READ_CALENDAR
-    ) == PackageManager.PERMISSION_GRANTED
-}
-
-private fun deriveAutoTheme(bundle: WeatherBundle?): Boolean? {
-    val sunrise = bundle?.sunrise ?: return null
-    val sunset = bundle.sunset ?: return null
-    val now = Instant.now()
-    val zone = ZoneId.systemDefault()
-    val localNow = now.atZone(zone)
-    val localSunrise = sunrise.atZone(zone)
-    val localSunset = sunset.atZone(zone)
-
-    return localNow.isBefore(localSunrise) || localNow.isAfter(localSunset)
+private fun previewState(): DashboardUiState {
+    val now = Instant.parse("2026-12-15T02:00:00Z")
+    return DashboardUiState(
+        clock = ClockState("09:00 PM", "Mon, Dec 14 2026", "07:30 AM", SecondaryTimeZones.clockLabel("Asia/Kolkata")),
+        hasCalendarPermission = true, hasLocationPermission = true,
+        weather = WeatherUiState(isLoading = false, data = WeatherBundle(
+            "Detroit", CurrentWeather(32.0, 20.0, "Light snow", "13n", 80, 8.0),
+            (0..7).map { HourlyWeather(now.plusSeconds(it * 10800L), 32.0 - it, "13n", if (it == 1) 1.0 else 0.2) },
+            DailyWeather(now.plusSeconds(86400), 25.0, 31.0, "Snow showers", "13d"), null, null
+        ), lastUpdatedMillis = now.toEpochMilli())
+    )
 }

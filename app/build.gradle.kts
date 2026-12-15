@@ -27,7 +27,10 @@ android {
             useSupportLibrary = true
         }
 
-        val openWeatherKey = (localProps.getProperty("OPEN_WEATHER_API_KEY") ?: "")
+        val openWeatherKey = (localProps.getProperty("OPEN_WEATHER_API_KEY")
+            ?.takeIf { it.isNotBlank() }
+            ?: localProps.getProperty("owm.key")
+            ?: "").trim()
         buildConfigField("String", "OPEN_WEATHER_API_KEY", "\"$openWeatherKey\"")
     }
     signingConfigs {
@@ -109,4 +112,5 @@ dependencies {
     implementation("com.squareup.okhttp3:logging-interceptor:4.12.0")
 
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.0.4")
+    testImplementation("junit:junit:4.13.2")
 }

@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.alwaysondashboard.data.CalendarEvent
 import com.example.alwaysondashboard.data.CalendarRepository
 import com.example.alwaysondashboard.data.LocationRepository
+import com.example.alwaysondashboard.data.SecondaryTimeZones
 import com.example.alwaysondashboard.data.TemperatureUnit
 import com.example.alwaysondashboard.data.WeatherBundle
 import com.example.alwaysondashboard.data.WeatherRepository
@@ -278,7 +279,7 @@ class DashboardViewModel(
                             timeText = now.format(timeFormatter),
                             dateText = now.format(dateFormatter),
                             secondaryTimeText = secondaryTime.toLocalTime().format(timeFormatter),
-                            secondaryZoneLabel = secondaryZone.id.substringAfterLast("/")
+                            secondaryZoneLabel = SecondaryTimeZones.clockLabel(secondaryZone.id, locale)
                         )
                     )
                 }
