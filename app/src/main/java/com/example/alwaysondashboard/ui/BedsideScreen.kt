@@ -2,7 +2,6 @@ package com.example.alwaysondashboard.ui
 
 import android.app.Activity
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -21,6 +20,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -100,21 +100,28 @@ internal fun BedsideScreen(
                 ) { controls = !controls; interaction++ },
                 contentAlignment = Alignment.Center
             ) {
-                val size = minOf(maxWidth.value * 0.22f, maxHeight.value * 0.32f)
-                    .coerceIn(36f, 104f) / LocalDensity.current.fontScale.coerceAtLeast(1f)
+                val showSecondary = preferences.showSecondaryClock
                 val ink = bedsideColor(preferences.tone).copy(alpha = preferences.textIntensity)
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        Text(clock.timeText.substringBeforeLast(" ", clock.timeText),
-                            color = ink, fontSize = size.sp, lineHeight = (size * 1.1f).sp,
-                            fontWeight = FontWeight.Medium, maxLines = 1)
-                        Text(clock.timeText.substringAfterLast(" ", ""),
-                            Modifier.padding(start = 8.dp, bottom = 10.dp),
-                            color = ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                    }
-                    if (preferences.showSecondaryClock) {
-                        Text("${clock.secondaryZoneLabel}  ·  ${clock.secondaryTimeText}",
-                            color = ink, fontSize = 18.sp, maxLines = 1)
+                // Fit the clock to the space left after system insets and optional controls.
+                val localSize = minOf(maxWidth.value * 0.30f, maxHeight.value * if (showSecondary) 0.49f else 0.78f)
+                val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+                val gap = (maxHeight.value * 0.025f).coerceAtMost(12f).dp
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(gap)
+                ) {
+                    BedsideTime(clock.timeText, localSize / fontScale, ink)
+                    if (showSecondary) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                clock.secondaryZoneLabel.ifBlank { "Second time zone" },
+                                color = ink,
+                                fontSize = (localSize * 0.14f).coerceIn(12f, 26f).sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            BedsideTime(clock.secondaryTimeText, localSize * 0.62f / fontScale, ink)
+                        }
                     }
                 }
             }
@@ -143,6 +150,30 @@ internal fun BedsideScreen(
                 onSave = { onPreferences(it); settings = false; interaction++ }
             )
         }
+    }
+}
+
+@Composable
+private fun BedsideTime(time: String, size: Float, color: Color) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            time.substringBeforeLast(" ", time),
+            modifier = Modifier.alignByBaseline(),
+            color = color,
+            fontSize = size.sp,
+            lineHeight = size.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            softWrap = false
+        )
+        Text(
+            time.substringAfterLast(" ", ""),
+            modifier = Modifier.alignByBaseline(),
+            color = color,
+            fontSize = (size * 0.18f).sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1
+        )
     }
 }
 

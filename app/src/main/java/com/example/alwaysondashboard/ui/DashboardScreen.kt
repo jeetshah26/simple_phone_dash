@@ -59,6 +59,7 @@ internal fun DashboardScreen(viewModel: DashboardViewModel, bedsideViewModel: Be
     var dark by rememberSaveable { mutableStateOf(true) }
     var themeOverridden by rememberSaveable { mutableStateOf(false) }
     var settings by rememberSaveable { mutableStateOf(false) }
+    var citySettings by rememberSaveable { mutableStateOf(false) }
     var bedtimeSettings by rememberSaveable { mutableStateOf(false) }
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -68,6 +69,12 @@ internal fun DashboardScreen(viewModel: DashboardViewModel, bedsideViewModel: Be
                 hasPermission(context, Manifest.permission.ACCESS_FINE_LOCATION),
             hasPermission(context, Manifest.permission.READ_CALENDAR)
         )
+    }
+    val requestLocation = {
+        permissionLauncher.launch(arrayOf(
+            Manifest.permission.ACCESS_FINE_LOCATION,
+            Manifest.permission.ACCESS_COARSE_LOCATION
+        ))
     }
     LaunchedEffect(Unit) {
         viewModel.onPermissionsUpdated(
@@ -97,17 +104,14 @@ internal fun DashboardScreen(viewModel: DashboardViewModel, bedsideViewModel: Be
             onCalendarPermission = {
                 permissionLauncher.launch(arrayOf(Manifest.permission.READ_CALENDAR))
             },
-            onLocationPermission = {
-                permissionLauncher.launch(arrayOf(
-                    Manifest.permission.ACCESS_FINE_LOCATION,
-                    Manifest.permission.ACCESS_COARSE_LOCATION
-                ))
-            }
+            onLocationPermission = requestLocation,
+            onChooseCity = { citySettings = true }
         )
         if (settings) {
             DashboardSettings(
                 zoneId = state.secondaryZoneId,
                 units = state.units,
+                onChooseCity = { settings = false; citySettings = true },
                 onBedtimeSettings = { settings = false; bedtimeSettings = true },
                 onUnits = viewModel::toggleUnits,
                 onRefresh = { viewModel.refreshWeather(forceFreshLocation = true); settings = false },
@@ -117,6 +121,19 @@ internal fun DashboardScreen(viewModel: DashboardViewModel, bedsideViewModel: Be
                     if (key.isNotBlank()) viewModel.updateApiKey(key)
                     settings = false
                 }
+            )
+        }
+        if (citySettings) {
+            WeatherCityDialog(
+                current = state.weatherCity,
+                search = viewModel::searchCities,
+                onCity = { viewModel.selectWeatherCity(it); citySettings = false },
+                onDeviceLocation = {
+                    viewModel.selectWeatherCity(null)
+                    citySettings = false
+                    if (!state.hasLocationPermission) requestLocation()
+                },
+                onDismiss = { citySettings = false }
             )
         }
         if (bedtimeSettings) {
@@ -142,7 +159,8 @@ private fun DashboardContent(
     onSettings: () -> Unit = {},
     onRefresh: () -> Unit = {},
     onCalendarPermission: () -> Unit = {},
-    onLocationPermission: () -> Unit = {}
+    onLocationPermission: () -> Unit = {},
+    onChooseCity: () -> Unit = {}
 ) {
     Surface(color = MaterialTheme.colorScheme.background) {
         BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
@@ -160,15 +178,15 @@ private fun DashboardContent(
                             ClockFace(state.clock, compact, Modifier.weight(0.61f))
                             Agenda(state, onCalendarPermission, Modifier.weight(0.39f), compact)
                         }
-                        WeatherFace(state.weather, state.units, state.hasLocationPermission,
-                            onRefresh, onLocationPermission, onSettings,
+                        WeatherFace(state.weather, state.units, state.hasLocationPermission || state.weatherCity != null,
+                            onRefresh, onLocationPermission, onChooseCity,
                             compact, Modifier.weight(0.53f).fillMaxHeight())
                     }
                 } else {
                     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(gap)) {
                         ClockFace(state.clock, false, Modifier.fillMaxWidth().height(230.dp))
-                        WeatherFace(state.weather, state.units, state.hasLocationPermission,
-                            onRefresh, onLocationPermission, onSettings,
+                        WeatherFace(state.weather, state.units, state.hasLocationPermission || state.weatherCity != null,
+                            onRefresh, onLocationPermission, onChooseCity,
                             false, Modifier.fillMaxWidth().height(420.dp))
                         Agenda(state, onCalendarPermission, Modifier.fillMaxWidth().height(240.dp), false)
                     }
@@ -301,7 +319,7 @@ private fun Agenda(state: DashboardUiState, onPermission: () -> Unit, modifier: 
 private fun WeatherFace(
     state: WeatherUiState, units: TemperatureUnit, permission: Boolean,
     onRefresh: () -> Unit, onPermission: () -> Unit,
-    onSettings: () -> Unit, compact: Boolean, modifier: Modifier
+    onChooseCity: () -> Unit, compact: Boolean, modifier: Modifier
 ) {
     Panel(modifier) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(if (compact) 12.dp else 20.dp),
@@ -316,8 +334,9 @@ private fun WeatherFace(
                 }
                 state.lastUpdatedMillis?.let {
                     val updated = Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault())
-                        .format(DateTimeFormatter.ofPattern("h:mm a"))
-                    Text("Updated $updated", Modifier.padding(start = 8.dp),
+                        .format(DateTimeFormatter.ofPattern(if (state.errorMessage != null) "MMM d, h:mm a" else "h:mm a"))
+                    val status = if (state.errorMessage != null) "Saved" else "Updated"
+                    Text("$status $updated", Modifier.padding(start = 8.dp),
                         fontSize = 10.sp, lineHeight = 13.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -325,21 +344,30 @@ private fun WeatherFace(
             val data = state.data
             if (data != null) {
                 WeatherDetails(data, units, compact)
+                Text("Weather by " + data.source, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (state.errorMessage != null) {
-                    Text("Couldn't refresh. Showing the last update.", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
+                    Text("Refresh failed. Showing the saved forecast.", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
                 }
             } else {
-                val missingKey = state.errorMessage?.contains("API", ignoreCase = true) == true
                 Column(Modifier.fillMaxWidth().padding(vertical = if (compact) 12.dp else 24.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Icon(Icons.Outlined.CloudQueue, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.secondary)
-                    Text(when { state.isLoading -> "Finding your forecast"; !permission -> "Weather, where you are."; missingKey -> "Connect your forecast."; else -> "Weather is taking a moment." },
+                    Text(if (state.isLoading) "Finding your forecast" else if (!permission) "Choose a weather location" else "Weather unavailable",
                         fontSize = 20.sp, fontWeight = FontWeight.Medium)
-                    Text(when { state.isLoading -> "Getting your location and latest conditions…"; !permission -> "Allow location to see your local conditions."; missingKey -> "Add your OpenWeather key in Settings to get started."; else -> "Check that location is on, then try again." },
+                    Text(when {
+                        state.isLoading -> "Getting the latest conditions…"
+                        !permission -> "Choose a city or use your device location."
+                        else -> state.errorMessage ?: "Try again in a moment."
+                    },
                         fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (state.isLoading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
-                    else Button(onClick = when { !permission -> onPermission; missingKey -> onSettings; else -> onRefresh }) {
-                        Text(when { !permission -> "Allow location"; missingKey -> "Open settings"; else -> "Try again" })
+                    else Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Button(onClick = if (permission) onRefresh else onChooseCity) {
+                            Text(if (permission) "Try again" else "Choose city")
+                        }
+                        TextButton(onClick = if (permission) onChooseCity else onPermission) {
+                            Text(if (permission) "Change location" else "Use device location")
+                        }
                     }
                 }
             }
@@ -349,6 +377,9 @@ private fun WeatherFace(
 
 @Composable
 private fun WeatherDetails(bundle: WeatherBundle, units: TemperatureUnit, compact: Boolean) {
+    val zone = bundle.timeZoneId?.let(ZoneId::of) ?: ZoneId.systemDefault()
+    val now = Instant.now()
+    val remainingHours = bundle.hourly.filter { it.time.isAfter(now) }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -363,13 +394,13 @@ private fun WeatherDetails(bundle: WeatherBundle, units: TemperatureUnit, compac
             Modifier.size(if (compact) 46.dp else 64.dp), tint = MaterialTheme.colorScheme.primary)
     }
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-    if (bundle.hourly.isNotEmpty()) {
+    if (remainingHours.isNotEmpty()) {
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(bundle.hourly, key = { it.time }) { hour ->
+            items(remainingHours, key = { it.time }) { hour ->
                 Column(Modifier.width(62.dp).background(MaterialTheme.colorScheme.background, RoundedCornerShape(12.dp))
                     .padding(horizontal = 4.dp, vertical = if (compact) 6.dp else 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(hour.time.atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("ha")), fontSize = 10.sp, lineHeight = 13.sp,
+                    Text(hour.time.atZone(zone).format(DateTimeFormatter.ofPattern("ha")), fontSize = 10.sp, lineHeight = 13.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                     Icon(weatherIcon(hour.icon), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
                     Text("${hour.temperature.roundToInt()}°", fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium)
@@ -382,7 +413,7 @@ private fun WeatherDetails(bundle: WeatherBundle, units: TemperatureUnit, compac
             }
         }
     }
-    bundle.tomorrow?.let { day ->
+    bundle.tomorrow?.takeIf { it.date.atZone(zone).toLocalDate() == now.atZone(zone).toLocalDate().plusDays(1) }?.let { day ->
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Icon(weatherIcon(day.icon), null, Modifier.size(21.dp), tint = MaterialTheme.colorScheme.secondary)
             Spacer(Modifier.width(8.dp))
@@ -443,6 +474,7 @@ private fun BatteryStatus() {
 @Composable
 private fun DashboardSettings(
     zoneId: String, units: TemperatureUnit,
+    onChooseCity: () -> Unit,
     onBedtimeSettings: () -> Unit,
     onUnits: () -> Unit, onRefresh: () -> Unit,
     onDismiss: () -> Unit, onSave: (String, String) -> Unit
@@ -466,9 +498,10 @@ private fun DashboardSettings(
                     }
                     TextButton(onClick = onRefresh) { Text("Refresh weather") }
                 }
+                TextButton(onClick = onChooseCity) { Text("Weather location") }
                 OutlinedTextField(value = key, onValueChange = { key = it }, label = { Text("OpenWeather API key") },
                     singleLine = true, visualTransformation = PasswordVisualTransformation())
-                Text("Leave blank to keep the current key.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Optional. Open-Meteo works without an account.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text("SECONDARY CLOCK", fontSize = 10.sp, letterSpacing = 1.5.sp, color = MaterialTheme.colorScheme.primary)
                 Box {
                     TextButton(onClick = { expanded = true }) {
@@ -518,7 +551,7 @@ private fun DashboardDayPreview() {
 }
 
 private fun previewState(): DashboardUiState {
-    val now = Instant.parse("2026-12-15T02:00:00Z")
+    val now = Instant.now()
     return DashboardUiState(
         clock = ClockState("09:00 PM", "Mon, Dec 14 2026", "07:30 AM", SecondaryTimeZones.clockLabel("Asia/Kolkata")),
         hasCalendarPermission = true, hasLocationPermission = true,

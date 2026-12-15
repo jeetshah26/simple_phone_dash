@@ -2,24 +2,30 @@
 
 A second act for your old phone.
 
-An always-on, immersive dashboard built with Kotlin + Jetpack Compose. Left side shows a live digital clock (12h) and today's calendar events; right side shows current weather, hourly forecast, and tomorrow's outlook using OpenWeather.
+An always-on, immersive dashboard built with Kotlin + Jetpack Compose. Left side shows a live digital clock (12h) and today's calendar events; right side shows current weather, hourly forecast, and tomorrow's outlook.
 
 ## Features
 - Clock panel: 12h time/date, auto dark/light based on sunrise/sunset (manual toggle still available), battery indicator.
-- Weather: current, hourly, tomorrow, running-conditions indicator, unit swap (F/C), 15‑minute auto refresh, last updated time on clock card.
+- Weather: current, hourly, tomorrow, running-conditions indicator, unit swap (F/C), 15-minute automatic refresh, with faster retries after a failure. The weather panel shows the last update time.
 - Calendar: tabs for Today / Upcoming, expired events pruned as the day progresses, auto-defaults to Upcoming if Today is empty; day change triggers refresh.
 - Always-on layout: immersive, keeps screen awake; locale-based unit defaults.
 
 ## Setup (local dev)
 - Requires JDK 17 and Gradle 8.2.1+ (Android Studio Giraffe+ recommended).
-- Copy `local.properties.example` to `local.properties` and set your OpenWeather key:
+- OpenWeather is optional. To prefer it in local builds, set a key in `local.properties`:
   ```
   OPEN_WEATHER_API_KEY=your-key
   sdk.dir=/path/to/android/sdk
   ```
   (Release builds from CI intentionally ship without the weather key.)
 - The existing `owm.key` property is also supported as an alias for `OPEN_WEATHER_API_KEY`.
-- Permissions: location (auto-location), calendar read, network.
+- Permissions: location for automatic weather, calendar read for agenda, and network for forecasts.
+
+## Weather setup
+
+Choose **Settings → Weather location** to search for a city or postal code, or use device location. The selected city is saved and works without GPS permission. City search uses [Open-Meteo geocoding](https://open-meteo.com/en/docs/geocoding-api) and GeoNames.
+
+[Open-Meteo](https://open-meteo.com/) provides the default forecast without a key or account for non-commercial use. If you configure an OpenWeather key, Encore tries OpenWeather first and falls back to Open-Meteo if the request fails. During an outage, Encore shows the last saved forecast for the current location selection with its original update time, including after a restart.
 
 ## Run on emulator/device
 ```

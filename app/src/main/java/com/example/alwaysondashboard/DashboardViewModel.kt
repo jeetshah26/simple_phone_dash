@@ -8,6 +8,10 @@ import com.example.alwaysondashboard.data.CalendarEvent
 import com.example.alwaysondashboard.data.CalendarRepository
 import com.example.alwaysondashboard.data.LocationRepository
 import com.example.alwaysondashboard.data.SecondaryTimeZones
+import com.example.alwaysondashboard.data.SavedForecast
+import com.example.alwaysondashboard.data.WeatherCity
+import com.example.alwaysondashboard.data.WeatherStorage
+import kotlinx.coroutines.ensureActive
 import com.example.alwaysondashboard.data.TemperatureUnit
 import com.example.alwaysondashboard.data.WeatherBundle
 import com.example.alwaysondashboard.data.WeatherRepository
@@ -47,6 +51,7 @@ data class DashboardUiState(
     val hasLocationPermission: Boolean = false,
     val weather: WeatherUiState = WeatherUiState(isLoading = false, data = null, errorMessage = "Awaiting location permission"),
     val units: TemperatureUnit = TemperatureUnit.fromLocale(),
+    val weatherCity: WeatherCity? = null,
     val secondaryZoneId: String = "Asia/Kolkata"
 )
 
@@ -54,31 +59,35 @@ class DashboardViewModel(
     private val calendarRepository: CalendarRepository,
     private val locationRepository: LocationRepository,
     private val weatherRepository: WeatherRepository,
+    private val weatherStorage: WeatherStorage,
     private val locale: Locale = Locale.getDefault()
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(DashboardUiState())
+    private val _uiState = MutableStateFlow(DashboardUiState(weatherCity = weatherStorage.city))
     val uiState: StateFlow<DashboardUiState> = _uiState.asStateFlow()
 
     private var clockJob: Job? = null
     private var customApiKey: String? = null
     private var weatherAutoJob: Job? = null
+    private var weatherJob: Job? = null
+    private var weatherAttemptAt = 0L
     private var lastCalendarDay: LocalDate? = null
     private var lastCalendarPruneMinute: Long? = null
 
     init {
         startClock()
+        if (_uiState.value.weatherCity != null) refreshWeather()
+        startWeatherAutoRefresh()
     }
 
     fun onPermissionsUpdated(hasLocation: Boolean, hasCalendar: Boolean) {
-        val needWeatherRefresh = hasLocation && !_uiState.value.hasLocationPermission
+        val needWeatherRefresh = _uiState.value.weatherCity == null && hasLocation != _uiState.value.hasLocationPermission
         val needCalendarRefresh = hasCalendar && !_uiState.value.hasCalendarPermission
 
         _uiState.update {
             it.copy(
                 hasLocationPermission = hasLocation,
-                hasCalendarPermission = hasCalendar,
-                weather = if (hasLocation) it.weather.copy(errorMessage = null) else it.weather
+                hasCalendarPermission = hasCalendar
             )
         }
 
@@ -122,80 +131,73 @@ class DashboardViewModel(
 
     private fun startWeatherAutoRefresh() {
         weatherAutoJob?.cancel()
-        if (!_uiState.value.hasLocationPermission) return
-
         weatherAutoJob = viewModelScope.launch {
             while (isActive) {
-                delay(15 * 60 * 1000L) // 15 minutes
-                refreshWeather()
+                delay(60_000L)
+                val state = _uiState.value
+                val interval = if (state.weather.errorMessage != null) 120_000L else 900_000L
+                if ((state.hasLocationPermission || state.weatherCity != null) &&
+                    weatherJob?.isActive != true && android.os.SystemClock.elapsedRealtime() - weatherAttemptAt >= interval
+                ) {
+                    refreshWeather()
+                }
             }
         }
     }
 
+    suspend fun searchCities(query: String): List<WeatherCity> = weatherRepository.searchCities(query)
+
+    fun selectWeatherCity(city: WeatherCity?) {
+        if (_uiState.value.weatherCity == city) return
+        weatherStorage.city = city
+        _uiState.update { it.copy(weatherCity = city, weather = WeatherUiState()) }
+        refreshWeather()
+    }
+
     fun refreshWeather(forceFreshLocation: Boolean = false) {
-        if (!_uiState.value.hasLocationPermission) {
-            _uiState.update {
-                it.copy(
-                    weather = WeatherUiState(
-                        isLoading = false,
-                        data = null,
-                        errorMessage = "Location permission not granted"
-                    )
-                )
-            }
+        weatherJob?.cancel()
+        val state = _uiState.value
+        val city = state.weatherCity
+        if (city == null && !state.hasLocationPermission) {
+            _uiState.update { it.copy(weather = WeatherUiState(isLoading = false)) }
             return
         }
 
-        if (_uiState.value.hasCalendarPermission) {
-            refreshCalendar()
-        }
-
-        _uiState.update { it.copy(weather = WeatherUiState(isLoading = true, data = it.weather.data, lastUpdatedMillis = it.weather.lastUpdatedMillis)) }
-
-        viewModelScope.launch {
-            val locationResult = locationRepository.getCurrentLocation(forceFresh = forceFreshLocation)
-            locationResult.onFailure { error ->
-                _uiState.update {
-                    it.copy(
-                        weather = WeatherUiState(
-                            isLoading = false,
-                            data = null,
-                            errorMessage = error.localizedMessage ?: "Location unavailable"
-                        )
-                    )
-                }
-            }.onSuccess { location ->
-                val weatherResult = weatherRepository.loadWeather(
-                    latitude = location.latitude,
-                    longitude = location.longitude,
-                    units = _uiState.value.units,
-                    apiKeyOverride = customApiKey
-                )
-                weatherResult.onSuccess { bundle ->
-                    _uiState.update {
-                        it.copy(
-                            weather = WeatherUiState(
-                                isLoading = false,
-                                data = bundle,
-                                errorMessage = null,
-                                lastUpdatedMillis = System.currentTimeMillis()
-                            )
-                        )
-                    }
-                }.onFailure { error ->
-                    _uiState.update {
-                        it.copy(
-                            weather = WeatherUiState(
-                                isLoading = false,
-                                data = null,
-                                errorMessage = error.localizedMessage ?: "Weather unavailable",
-                                lastUpdatedMillis = it.weather.lastUpdatedMillis
-                            )
-                        )
-                    }
-                }
+        if (state.hasCalendarPermission) refreshCalendar()
+        weatherAttemptAt = android.os.SystemClock.elapsedRealtime()
+        val locationKey = city?.let { "city_" + it.id } ?: "device"
+        weatherJob = viewModelScope.launch {
+            val saved = weatherStorage.readForecast(locationKey)
+            _uiState.update {
+                val data = it.weather.data ?: saved?.let { convertBundleUnits(it.data, it.units, state.units) }
+                it.copy(weather = WeatherUiState(isLoading = true, data = data,
+                    lastUpdatedMillis = it.weather.lastUpdatedMillis ?: saved?.updatedAt))
+            }
+            val location = if (city == null) {
+                locationRepository.getCurrentLocation(forceFresh = forceFreshLocation).getOrNull()
+            } else null
+            ensureActive()
+            val latitude = city?.latitude ?: location?.latitude
+            val longitude = city?.longitude ?: location?.longitude
+            if (latitude == null || longitude == null) {
+                showWeatherError("Device location is unavailable. Choose a city in Settings or try again.")
+                return@launch
+            }
+            val result = weatherRepository.loadWeather(latitude, longitude, state.units, customApiKey)
+            ensureActive()
+            result.onSuccess { forecast ->
+                val bundle = if (city == null) forecast else forecast.copy(locationLabel = city.label)
+                val updatedAt = System.currentTimeMillis()
+                weatherStorage.saveForecast(SavedForecast(locationKey, state.units, bundle, updatedAt))
+                _uiState.update { it.copy(weather = WeatherUiState(false, bundle, lastUpdatedMillis = updatedAt)) }
+            }.onFailure {
+                showWeatherError("Weather is unavailable. Check your connection and try again.")
             }
         }
+    }
+
+    private fun showWeatherError(message: String) {
+        _uiState.update { it.copy(weather = it.weather.copy(isLoading = false, errorMessage = message)) }
     }
 
     fun updateApiKey(key: String) {
@@ -328,7 +330,8 @@ class DashboardViewModel(
                     return DashboardViewModel(
                         calendarRepository = calendarRepo,
                         locationRepository = locationRepo,
-                        weatherRepository = weatherRepo
+                        weatherRepository = weatherRepo,
+                        weatherStorage = WeatherStorage(appContext)
                     ) as T
                 }
             }

@@ -25,7 +25,9 @@ data class WeatherBundle(
     val hourly: List<HourlyWeather>,
     val tomorrow: DailyWeather?,
     val sunrise: Instant?,
-    val sunset: Instant?
+    val sunset: Instant?,
+    val source: String = "OpenWeather",
+    val timeZoneId: String? = null
 )
 
 data class CurrentWeather(

@@ -4,10 +4,11 @@ import com.example.alwaysondashboard.BuildConfig
 import com.squareup.moshi.Json
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
-import okhttp3.logging.HttpLoggingInterceptor
+import java.util.concurrent.TimeUnit
 import retrofit2.Retrofit
 import retrofit2.converter.moshi.MoshiConverterFactory
 import retrofit2.http.GET
@@ -20,8 +21,13 @@ import java.util.Locale
 
 class WeatherRepository(
     private val service: OpenWeatherService,
-    private val locale: Locale = Locale.getDefault()
+    private val locale: Locale = Locale.getDefault(),
+    client: OkHttpClient = OkHttpClient()
     ) {
+
+    private val openMeteo = OpenMeteo(client)
+
+    suspend fun searchCities(query: String): List<WeatherCity> = openMeteo.search(query)
 
     suspend fun loadWeather(
         latitude: Double,
@@ -30,40 +36,30 @@ class WeatherRepository(
         apiKeyOverride: String? = null
     ): Result<WeatherBundle> {
         val apiKey = apiKeyOverride?.takeIf { it.isNotBlank() } ?: BuildConfig.OPEN_WEATHER_API_KEY
-        if (apiKey.isEmpty()) {
-            return Result.failure(IllegalStateException("Missing OPEN_WEATHER_API_KEY in local.properties"))
-        }
-
-        return withContext(Dispatchers.IO) {
-            runCatching {
-                val current = service.currentWeather(
-                    lat = latitude,
-                    lon = longitude,
-                    units = units.apiValue,
-                    apiKey = apiKey
-                )
-                val forecast = service.forecast(
-                    lat = latitude,
-                    lon = longitude,
-                    units = units.apiValue,
-                    apiKey = apiKey
-                )
-                toDomain(current, forecast, locale)
+        return try {
+            val forecast = if (apiKey.isBlank()) null else try {
+                withContext(Dispatchers.IO) {
+                    val current = service.currentWeather(latitude, longitude, units.apiValue, apiKey)
+                    val forecast = service.forecast(latitude, longitude, units.apiValue, apiKey)
+                    toDomain(current, forecast, locale)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
             }
+            Result.success(forecast ?: openMeteo.forecast(latitude, longitude, units))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Result.failure(error)
         }
     }
 
     companion object {
         fun create(): WeatherRepository {
-            val logging = HttpLoggingInterceptor().apply {
-                level = if (BuildConfig.DEBUG) {
-                    HttpLoggingInterceptor.Level.BASIC
-                } else {
-                    HttpLoggingInterceptor.Level.NONE
-                }
-            }
             val client = OkHttpClient.Builder()
-                .addInterceptor(logging)
+                .callTimeout(12, TimeUnit.SECONDS)
                 .build()
 
             val moshi = Moshi.Builder()
@@ -75,7 +71,7 @@ class WeatherRepository(
                 .addConverterFactory(MoshiConverterFactory.create(moshi))
                 .build()
 
-            return WeatherRepository(retrofit.create(OpenWeatherService::class.java))
+            return WeatherRepository(retrofit.create(OpenWeatherService::class.java), client = client)
         }
     }
 }
@@ -136,7 +132,8 @@ private fun toDomain(
         hourly = hourlyDomain,
         tomorrow = tomorrow,
         sunrise = sunrise,
-        sunset = sunset
+        sunset = sunset,
+        timeZoneId = zoneId.id
     )
 }
 
