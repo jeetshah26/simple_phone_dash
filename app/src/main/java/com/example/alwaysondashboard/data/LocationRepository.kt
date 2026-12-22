@@ -22,12 +22,10 @@ class LocationRepository(
 ) {
     @SuppressLint("MissingPermission")
     suspend fun getCurrentLocation(forceFresh: Boolean = false): Result<Location> {
-        if (!forceFresh) {
-            val cached = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
-                .mapNotNull { runCatching { locationManager.getLastKnownLocation(it) }.getOrNull() }
-                .maxByOrNull { it.elapsedRealtimeNanos }
-            if (cached != null) return Result.success(cached)
-        }
+        val cached = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
+            .mapNotNull { runCatching { locationManager.getLastKnownLocation(it) }.getOrNull() }
+            .maxByOrNull { it.elapsedRealtimeNanos }
+        if (!forceFresh && cached != null) return Result.success(cached)
         // Old Play Services versions can leave getCurrentLocation pending indefinitely.
         val fused = withTimeoutOrNull(5_000L) {
             suspendCancellableCoroutine<Result<Location>> { continuation ->
@@ -51,13 +49,14 @@ class LocationRepository(
             }
         }
         if (fused?.isSuccess == true) return fused
-        return legacyLocation()
+        val legacy = legacyLocation()
+        return if (legacy.isFailure && cached != null) Result.success(cached) else legacy
     }
 
     @SuppressLint("MissingPermission")
     private suspend fun legacyLocation(): Result<Location> = suspendCancellableCoroutine { continuation ->
         val handler = Handler(Looper.getMainLooper())
-        val provider = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
+        val provider = listOf(LocationManager.NETWORK_PROVIDER, LocationManager.GPS_PROVIDER)
             .firstOrNull { runCatching { locationManager.isProviderEnabled(it) }.getOrDefault(false) }
         if (provider == null) {
             continuation.resume(Result.failure(IllegalStateException("Turn on location to get your forecast.")))

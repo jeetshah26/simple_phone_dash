@@ -15,6 +15,12 @@ import kotlinx.coroutines.ensureActive
 import com.example.alwaysondashboard.data.TemperatureUnit
 import com.example.alwaysondashboard.data.WeatherBundle
 import com.example.alwaysondashboard.data.WeatherRepository
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import com.example.alwaysondashboard.data.weatherFailureMessage
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -32,7 +38,8 @@ data class ClockState(
     val timeText: String = "--:-- --",
     val dateText: String = "--",
     val secondaryTimeText: String = "--:-- --",
-    val secondaryZoneLabel: String = ""
+    val secondaryZoneLabel: String = "",
+    val localDate: LocalDate = LocalDate.now()
 )
 
 data class WeatherUiState(
@@ -67,7 +74,7 @@ class DashboardViewModel(
     val uiState: StateFlow<DashboardUiState> = _uiState.asStateFlow()
 
     private var clockJob: Job? = null
-    private var customApiKey: String? = null
+    private var customApiKey: String? = weatherStorage.apiKey
     private var weatherAutoJob: Job? = null
     private var weatherJob: Job? = null
     private var weatherAttemptAt = 0L
@@ -166,32 +173,47 @@ class DashboardViewModel(
         if (state.hasCalendarPermission) refreshCalendar()
         weatherAttemptAt = android.os.SystemClock.elapsedRealtime()
         val locationKey = city?.let { "city_" + it.id } ?: "device"
+        _uiState.update { it.copy(weather = it.weather.copy(isLoading = true, errorMessage = null)) }
         weatherJob = viewModelScope.launch {
-            val saved = weatherStorage.readForecast(locationKey)
-            _uiState.update {
-                val data = it.weather.data ?: saved?.let { convertBundleUnits(it.data, it.units, state.units) }
-                it.copy(weather = WeatherUiState(isLoading = true, data = data,
-                    lastUpdatedMillis = it.weather.lastUpdatedMillis ?: saved?.updatedAt))
-            }
-            val location = if (city == null) {
-                locationRepository.getCurrentLocation(forceFresh = forceFreshLocation).getOrNull()
-            } else null
-            ensureActive()
-            val latitude = city?.latitude ?: location?.latitude
-            val longitude = city?.longitude ?: location?.longitude
-            if (latitude == null || longitude == null) {
-                showWeatherError("Device location is unavailable. Choose a city in Settings or try again.")
-                return@launch
-            }
-            val result = weatherRepository.loadWeather(latitude, longitude, state.units, customApiKey)
-            ensureActive()
-            result.onSuccess { forecast ->
-                val bundle = if (city == null) forecast else forecast.copy(locationLabel = city.label)
-                val updatedAt = System.currentTimeMillis()
-                weatherStorage.saveForecast(SavedForecast(locationKey, state.units, bundle, updatedAt))
-                _uiState.update { it.copy(weather = WeatherUiState(false, bundle, lastUpdatedMillis = updatedAt)) }
-            }.onFailure {
-                showWeatherError("Weather is unavailable. Check your connection and try again.")
+            try {
+                withTimeout(45_000L) {
+                    val saved = withContext(Dispatchers.IO) { weatherStorage.readForecast(locationKey) }
+                    ensureActive()
+                    _uiState.update {
+                        val data = it.weather.data ?: saved?.let { convertBundleUnits(it.data, it.units, state.units) }
+                        it.copy(weather = it.weather.copy(data = data,
+                            lastUpdatedMillis = it.weather.lastUpdatedMillis ?: saved?.updatedAt))
+                    }
+                    val location = if (city == null) {
+                        locationRepository.getCurrentLocation(forceFresh = forceFreshLocation).getOrNull()
+                    } else null
+                    ensureActive()
+                    val latitude = city?.latitude ?: location?.latitude
+                    val longitude = city?.longitude ?: location?.longitude
+                    if (latitude == null || longitude == null) {
+                        android.util.Log.w("EncoreWeather", "Refresh stopped because device location is unavailable.")
+                        showWeatherError("Device location is unavailable. Choose a city in Settings or turn on location.")
+                        return@withTimeout
+                    }
+                    val forecast = weatherRepository.loadWeather(latitude, longitude, state.units, customApiKey).getOrThrow()
+                    ensureActive()
+                    val bundle = if (city == null) forecast else forecast.copy(locationLabel = city.label)
+                    val updatedAt = System.currentTimeMillis()
+                    withContext(Dispatchers.IO) {
+                        weatherStorage.saveForecast(SavedForecast(locationKey, state.units, bundle, updatedAt))
+                    }
+                    ensureActive()
+                    _uiState.update { it.copy(weather = WeatherUiState(false, bundle, lastUpdatedMillis = updatedAt)) }
+                }
+            } catch (_: TimeoutCancellationException) {
+                ensureActive()
+                showWeatherError("Weather refresh timed out. Try again or choose a city in Settings.")
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                ensureActive()
+                android.util.Log.w("EncoreWeather", "Refresh stopped (${weatherFailureMessage(error)}).")
+                showWeatherError(weatherFailureMessage(error))
             }
         }
     }
@@ -202,6 +224,7 @@ class DashboardViewModel(
 
     fun updateApiKey(key: String) {
         customApiKey = key.trim().ifEmpty { null }
+        weatherStorage.apiKey = customApiKey
         refreshWeather()
         startWeatherAutoRefresh()
     }
@@ -281,7 +304,8 @@ class DashboardViewModel(
                             timeText = now.format(timeFormatter),
                             dateText = now.format(dateFormatter),
                             secondaryTimeText = secondaryTime.toLocalTime().format(timeFormatter),
-                            secondaryZoneLabel = SecondaryTimeZones.clockLabel(secondaryZone.id, locale)
+                            secondaryZoneLabel = SecondaryTimeZones.clockLabel(secondaryZone.id, locale),
+                            localDate = now.toLocalDate()
                         )
                     )
                 }

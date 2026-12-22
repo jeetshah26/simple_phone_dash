@@ -102,7 +102,7 @@ internal fun DashboardScreen(viewModel: DashboardViewModel, bedsideViewModel: Be
             dark = dark,
             onTheme = { themeOverridden = true; dark = !dark },
             onSettings = { settings = true },
-            onRefresh = { viewModel.refreshWeather(forceFreshLocation = true) },
+            onRefresh = { viewModel.refreshWeather() },
             onCalendarPermission = {
                 permissionLauncher.launch(arrayOf(Manifest.permission.READ_CALENDAR))
             },
@@ -118,7 +118,7 @@ internal fun DashboardScreen(viewModel: DashboardViewModel, bedsideViewModel: Be
                 onBedtimeSettings = { settings = false; bedtimeSettings = true },
                 onCustomize = { settings = false; layoutSettings = true },
                 onUnits = viewModel::toggleUnits,
-                onRefresh = { viewModel.refreshWeather(forceFreshLocation = true); settings = false },
+                onRefresh = { viewModel.refreshWeather(); settings = false },
                 onDismiss = { settings = false },
                 onSave = { key, zone ->
                     viewModel.updateSecondaryZone(zone)
@@ -187,7 +187,7 @@ private fun DashboardContent(
                 Modifier.fillMaxSize().padding(horizontal = if (compact) 16.dp else 24.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(gap)
             ) {
-                DashboardHeader(state.clock.dateText, dark, onTheme, onSettings)
+                DashboardHeader(state.clock.localDate, dark, onTheme, onSettings)
                 val weatherPanel: @Composable (Modifier) -> Unit = { modifier ->
                     WeatherFace(
                         state.weather, state.units, state.hasLocationPermission || state.weatherCity != null,
@@ -239,14 +239,47 @@ private fun DashboardContent(
 }
 
 @Composable
-private fun DashboardHeader(date: String, dark: Boolean, onTheme: () -> Unit, onSettings: () -> Unit) {
+private fun DashboardHeader(date: java.time.LocalDate, dark: Boolean, onTheme: () -> Unit, onSettings: () -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Outlined.Update, null, Modifier.size(19.dp), tint = MaterialTheme.colorScheme.primary)
         Spacer(Modifier.width(8.dp))
         Text(stringResource(R.string.app_name).uppercase(java.util.Locale.getDefault()), fontSize = 11.sp, letterSpacing = 2.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.width(16.dp))
-        Text(date, Modifier.weight(1f), fontSize = 12.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        BoxWithConstraints(Modifier.weight(1f).padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
+            val locale = java.util.Locale.getDefault()
+            val showContext = maxWidth >= 320.dp
+            val narrow = maxWidth < 160.dp
+            val monthPattern = if (narrow) "MMM d" else "MMMM d"
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(24.dp)
+            ) {
+                Column(Modifier.weight(1f, fill = false)) {
+                    Text(
+                        date.format(DateTimeFormatter.ofPattern("EEEE · yyyy", locale)),
+                        fontSize = if (narrow) 12.sp else 16.sp, lineHeight = if (narrow) 16.sp else 20.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        date.format(DateTimeFormatter.ofPattern(monthPattern, locale)),
+                        fontSize = if (narrow) 18.sp else 20.sp,
+                        lineHeight = if (narrow) 22.sp else 24.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (showContext) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        val week = date.get(java.time.temporal.WeekFields.of(locale).weekOfWeekBasedYear())
+                        Text("Week $week", fontSize = 16.sp, lineHeight = 20.sp,
+                            fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.primary)
+                        Text("Day ${date.dayOfYear} of ${date.lengthOfYear()}", fontSize = 14.sp, lineHeight = 18.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
         BatteryStatus()
         IconButton(onClick = onTheme, modifier = Modifier.size(48.dp)) {
             Icon(if (dark) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
@@ -399,16 +432,17 @@ private fun WeatherFace(
                 Spacer(Modifier.width(4.dp))
                 Text(state.data?.locationLabel ?: "Your weather", Modifier.weight(1f),
                     fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (state.isLoading && state.data != null) {
-                    CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 1.5.dp)
-                }
                 state.lastUpdatedMillis?.let {
                     val updated = Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault())
-                        .format(DateTimeFormatter.ofPattern(if (state.errorMessage != null) "MMM d, h:mm a" else "h:mm a"))
-                    val status = if (state.errorMessage != null) "Saved" else "Updated"
-                    Text("$status $updated", Modifier.padding(start = 8.dp),
-                        fontSize = 10.sp, lineHeight = 13.sp,
+                        .format(DateTimeFormatter.ofPattern("MMM d, h:mm a"))
+                    Text("Updated $updated", Modifier.padding(start = 8.dp),
+                        fontSize = 10.sp, lineHeight = 13.sp, maxLines = 1,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Box(Modifier.padding(start = 4.dp).size(20.dp), contentAlignment = Alignment.Center) {
+                    if (state.isLoading && state.data != null) {
+                        CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 1.5.dp)
+                    }
                 }
             }
             val data = state.data
@@ -416,7 +450,7 @@ private fun WeatherFace(
                 WeatherDetails(data, units, compact, showRunningConditions)
                 Text("Weather by " + data.source, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (state.errorMessage != null) {
-                    Text("Refresh failed. Showing the saved forecast.", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
+                    Text(state.errorMessage + " Showing the saved forecast.", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
                 }
             } else {
                 Column(Modifier.fillMaxWidth().padding(vertical = if (compact) 12.dp else 24.dp),
@@ -630,7 +664,7 @@ private fun DashboardDayPreview() {
 private fun previewState(): DashboardUiState {
     val now = Instant.now()
     return DashboardUiState(
-        clock = ClockState("09:00 PM", "Mon, Dec 14 2026", "07:30 AM", SecondaryTimeZones.clockLabel("Asia/Kolkata")),
+        clock = ClockState("09:00 PM", java.time.LocalDate.now().format(DateTimeFormatter.ofPattern("EEE, MMM d yyyy")), "07:30 AM", SecondaryTimeZones.clockLabel("Asia/Kolkata")),
         hasCalendarPermission = true, hasLocationPermission = true,
         weather = WeatherUiState(isLoading = false, data = WeatherBundle(
             "Detroit", CurrentWeather(32.0, 20.0, "Light snow", "13n", 80, 8.0),

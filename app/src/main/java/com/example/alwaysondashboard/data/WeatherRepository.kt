@@ -1,5 +1,6 @@
 package com.example.alwaysondashboard.data
 
+import android.util.Log
 import com.example.alwaysondashboard.BuildConfig
 import com.squareup.moshi.Json
 import com.squareup.moshi.Moshi
@@ -9,6 +10,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
+import java.security.KeyStore
+import java.security.cert.CertificateFactory
+import javax.net.ssl.SSLContext
+import javax.net.ssl.TrustManagerFactory
+import javax.net.ssl.X509TrustManager
 import retrofit2.Retrofit
 import retrofit2.converter.moshi.MoshiConverterFactory
 import retrofit2.http.GET
@@ -45,22 +51,23 @@ class WeatherRepository(
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                Log.w("EncoreWeather", "OpenWeather failed (${weatherFailureMessage(error)}). Trying Open-Meteo.")
                 null
             }
             Result.success(forecast ?: openMeteo.forecast(latitude, longitude, units))
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
+            val causes = generateSequence<Throwable>(error) { it.cause }.joinToString(" -> ") { it.javaClass.simpleName }
+            Log.w("EncoreWeather", "Weather refresh failed (${weatherFailureMessage(error)}). $causes")
             Result.failure(error)
         }
     }
 
     companion object {
         fun create(): WeatherRepository {
-            val client = OkHttpClient.Builder()
-                .callTimeout(12, TimeUnit.SECONDS)
-                .build()
+            val client = weatherHttpClient()
 
             val moshi = Moshi.Builder()
                 .add(KotlinJsonAdapterFactory())
@@ -74,6 +81,49 @@ class WeatherRepository(
             return WeatherRepository(retrofit.create(OpenWeatherService::class.java), client = client)
         }
     }
+}
+
+internal fun weatherHttpClient(): OkHttpClient {
+    val platformTrust = TrustManagerFactory.getInstance(
+        TrustManagerFactory.getDefaultAlgorithm()
+    ).apply { init(null as KeyStore?) }
+    val trustStore = KeyStore.getInstance(KeyStore.getDefaultType()).apply {
+        load(null)
+    }
+    platformTrust.trustManagers.filterIsInstance<X509TrustManager>()
+        .flatMap { it.acceptedIssuers.toList() }
+        .forEachIndexed { index, certificate -> trustStore.setCertificateEntry("platform_$index", certificate) }
+
+    // Current weather providers use ISRG and Sectigo roots missing on older phones.
+    // Public roots come from letsencrypt.org/certificates and Sectigo's CA downloads.
+    val certificates = requireNotNull(WeatherRepository::class.java.getResourceAsStream("/weather_roots.pem"))
+        .use { CertificateFactory.getInstance("X.509").generateCertificates(it) }
+    certificates.forEachIndexed { index, certificate ->
+        trustStore.setCertificateEntry("weather_$index", certificate)
+    }
+    val trustManager = TrustManagerFactory.getInstance(
+        TrustManagerFactory.getDefaultAlgorithm()
+    ).apply { init(trustStore) }.trustManagers.filterIsInstance<X509TrustManager>().single()
+    val tls = SSLContext.getInstance("TLS").apply {
+        init(null, arrayOf(trustManager), null)
+    }
+    return OkHttpClient.Builder()
+        .sslSocketFactory(tls.socketFactory, trustManager)
+        .callTimeout(12, TimeUnit.SECONDS)
+        .build()
+}
+
+internal fun weatherFailureMessage(error: Exception): String = when (error) {
+    is java.net.UnknownHostException -> "Cannot reach the weather service. Check your internet connection."
+    is javax.net.ssl.SSLException -> "Cannot establish a secure weather connection. Check the device date and time."
+    is java.io.InterruptedIOException -> "The weather service took too long to respond. Try again."
+    is retrofit2.HttpException -> when (error.code()) {
+        401, 403 -> "The weather service rejected the API key. Check your key in Settings."
+        429 -> "The weather service request limit was reached. Try again later."
+        else -> "The weather service is unavailable. Try again later."
+    }
+    is java.io.IOException -> "Cannot connect to the weather service. Check your internet connection."
+    else -> "Could not read the weather forecast. Try again later."
 }
 
 private fun toDomain(
